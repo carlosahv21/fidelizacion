@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ROLE_LABELS, initialsOf } from '@/lib/session-context';
+import { ROLES } from '@rebono/shared';
+import { MerchantAvatar } from '@/components/panel/merchant-avatar';
 import { RebonoBrand } from '@/components/brand/rebono-brand';
 import { SoonBadge } from '@/components/ui/soon-badge';
 
@@ -32,9 +34,10 @@ const MAIN_NAV = [
     { label: 'Material promocional', icon: Printer },
 ];
 
-const SECONDARY_NAV = [
+// Configuración (perfil del negocio, FID-12) es solo del dueño: al empleado no se le muestra.
+const secondaryNav = (role) => [
     { label: 'Equipo', icon: UserRound },
-    { label: 'Configuración', icon: Settings },
+    ...(role === ROLES.OWNER ? [{ label: 'Configuración', icon: Settings, href: '/panel/configuracion' }] : []),
 ];
 
 function NavItem({ item, active, onNavigate }) {
@@ -78,9 +81,7 @@ export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
 
             {merchant && (
                 <div className="mb-3.5 flex items-center gap-2.5 rounded-xl border border-navy-border px-3 py-2.5">
-                    <div className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-accent text-xs font-bold text-white">
-                        {initialsOf(merchant.name)}
-                    </div>
+                    <MerchantAvatar name={merchant.name} logoUrl={merchant.logoUrl} brandColor={merchant.brandColor} />
                     <div className="min-w-0 flex-1">
                         <div className="truncate text-[13.5px] font-semibold text-white">{merchant.name}</div>
                         <div className="text-[11px] text-navy-subtle">Tu comercio</div>
@@ -93,7 +94,7 @@ export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
                     <NavItem key={item.label} item={item} active={item.href === pathname} onNavigate={onNavigate} />
                 ))}
                 <div className="mx-2 my-2.5 h-px bg-navy-border" />
-                {SECONDARY_NAV.map((item) => (
+                {secondaryNav(user.role).map((item) => (
                     <NavItem key={item.label} item={item} active={item.href === pathname} onNavigate={onNavigate} />
                 ))}
             </nav>

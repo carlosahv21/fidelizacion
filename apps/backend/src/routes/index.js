@@ -3,6 +3,7 @@ import { authenticate, requireMerchant, requireRole } from '#shared/middlewares/
 import { ROLES } from '@rebono/shared';
 import customersRoutes from '#domains/customers/customers.routes.js';
 import cardsRoutes from '#domains/cards/cards.routes.js';
+import merchantRoutes from '#domains/merchants/merchant.routes.js';
 
 const router = Router();
 
@@ -12,5 +13,6 @@ router.use(authenticate, requireMerchant, requireRole(ROLES.OWNER, ROLES.STAFF))
 
 router.use('/customers', customersRoutes);
 router.use('/cards', cardsRoutes);
+router.use('/merchant', merchantRoutes);
 
 export default router;

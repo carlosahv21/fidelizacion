@@ -12,13 +12,15 @@ export class ApiError extends Error {
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
     let res;
     try {
         res = await fetch(`${API_URL}${path}`, {
             method,
             credentials: 'include',
-            headers: body ? { 'Content-Type': 'application/json' } : undefined,
-            body: body ? JSON.stringify(body) : undefined,
+            // FormData (archivos) viaja tal cual: el navegador pone el Content-Type con el boundary.
+            headers: body && !isFormData ? { 'Content-Type': 'application/json' } : undefined,
+            body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
         });
     } catch {
         throw new ApiError(0, { message: 'No se pudo conectar con el servidor. Revisa tu conexión.' });
@@ -34,4 +36,15 @@ export const authApi = {
     login: (values) => api('/auth/login', { method: 'POST', body: values }),
     register: (values) => api('/auth/register', { method: 'POST', body: values }),
     logout: () => api('/auth/logout', { method: 'POST' }),
+};
+
+export const merchantApi = {
+    getProfile: () => api('/merchant/profile'),
+    updateProfile: (values) => api('/merchant/profile', { method: 'PUT', body: values }),
+    uploadLogo: (file) => {
+        const form = new FormData();
+        form.append('logo', file);
+        return api('/merchant/logo', { method: 'POST', body: form });
+    },
+    deleteLogo: () => api('/merchant/logo', { method: 'DELETE' }),
 };

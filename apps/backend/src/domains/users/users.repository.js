@@ -13,6 +13,8 @@ const SESSION_COLUMNS = [
     'm.name as merchant_name',
     'm.slug as merchant_slug',
     'm.status as merchant_status',
+    'm.logo_path as merchant_logo_path',
+    'm.brand_color as merchant_brand_color',
 ];
 
 const withMerchant = () => knex('users as u').leftJoin('merchants as m', 'm.id', 'u.merchant_id');

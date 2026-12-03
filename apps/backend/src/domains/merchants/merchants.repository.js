@@ -1,4 +1,5 @@
 // merchants es la raíz del multi-tenant: no se filtra por merchant_id.
+import knex from '#config/knex.js';
 
 const SLUG_MAX = 60;
 
@@ -35,4 +36,44 @@ export async function createMerchant(trx, name) {
     const slug = await uniqueSlug(trx, slugify(name));
     const [merchant] = await trx('merchants').insert({ name, slug }).returning(['id', 'name', 'slug']);
     return merchant;
+}
+
+// ── Perfil del establecimiento (FID-12) ────────────────────────────────
+// Se filtra por id = merchantId de la sesión: un comercio solo ve y edita el suyo.
+
+const PROFILE_COLUMNS = [
+    'id',
+    'name',
+    'slug',
+    'category',
+    'phone',
+    'address',
+    'city',
+    'instagram',
+    'brand_color',
+    'logo_path',
+];
+
+export function findMerchantProfile(merchantId) {
+    return knex('merchants').where({ id: merchantId }).first(PROFILE_COLUMNS);
+}
+
+/** Actualiza los datos del perfil. El slug nunca se toca. */
+export function updateMerchantProfile(merchantId, data) {
+    return knex('merchants')
+        .where({ id: merchantId })
+        .update({
+            name: data.name,
+            category: data.category,
+            phone: data.phone,
+            address: data.address,
+            city: data.city,
+            instagram: data.instagram,
+            brand_color: data.brandColor,
+            updated_at: knex.fn.now(),
+        });
+}
+
+export function setMerchantLogoPath(merchantId, logoPath) {
+    return knex('merchants').where({ id: merchantId }).update({ logo_path: logoPath, updated_at: knex.fn.now() });
 }

@@ -8,7 +8,9 @@ import AppError from '#shared/utils/AppError.js';
 import { getGoogleWalletConfig } from '#config/googleWallet.js';
 import { walletRequest, buildSaveUrl, GoogleWalletApiError } from './googleWallet.client.js';
 import { findCardForWallet, setCardGoogleObjectId } from '#domains/cards/cards.repository.js';
-import { setProgramGoogleClassId } from '#domains/programs/programs.repository.js';
+import { listProgramsWithGoogleClass, setProgramGoogleClassId } from '#domains/programs/programs.repository.js';
+import { findMerchantProfile } from '#domains/merchants/merchants.repository.js';
+import { isPubliclyReachable, publicUrl } from '#services/storage/fileStorage.js';
 
 const classIdFor = (issuerId, programId) => `${issuerId}.${programId}`;
 const objectIdFor = (issuerId, cardId) => `${issuerId}.${cardId}`;
@@ -21,17 +23,31 @@ const stampsBalance = (current, required) => ({
     balance: { string: `${current} de ${required}` },
 });
 
+/**
+ * Logo de la plantilla (FID-12): el del programa; si no hay, el del comercio
+ * (solo si Google puede descargarlo: https pública); si no, el de Rebono.
+ */
+function resolveLogoUrl(programLogoUrl, merchantLogoPath, defaultLogoUrl) {
+    if (programLogoUrl) return programLogoUrl;
+    const merchantLogo = publicUrl(merchantLogoPath);
+    if (merchantLogo && isPubliclyReachable(merchantLogo)) return merchantLogo;
+    return defaultLogoUrl;
+}
+
+const programLogo = (uri, merchantName) => ({
+    sourceUri: { uri },
+    contentDescription: { defaultValue: { language: 'es', value: `Logo de ${merchantName}` } },
+});
+
 function buildLoyaltyClass(card, { issuerId, defaultLogoUrl }) {
     return {
         id: classIdFor(issuerId, card.program_id),
         issuerName: card.merchant_name,
         programName: card.program_name,
-        programLogo: {
-            sourceUri: { uri: card.logo_url || defaultLogoUrl },
-            contentDescription: {
-                defaultValue: { language: 'es', value: `Logo de ${card.merchant_name}` },
-            },
-        },
+        programLogo: programLogo(
+            resolveLogoUrl(card.logo_url, card.merchant_logo_path, defaultLogoUrl),
+            card.merchant_name
+        ),
         hexBackgroundColor: card.background_color,
         countryCode: 'CO',
         reviewStatus: 'UNDER_REVIEW',
@@ -138,6 +154,37 @@ export async function syncCardStamps({ googleObjectId, currentStamps, stampsRequ
         } else {
             console.error(`[GoogleWallet] Actualizar sellos falló: ${err.message}`);
         }
+        return 'failed';
+    }
+}
+
+/**
+ * Lleva el nombre (y el logo, si ya es público) del comercio a las plantillas
+ * que ya existen en Google Wallet (FID-12). Nunca lanza: el perfil ya se guardó.
+ * @returns {Promise<'ok'|'failed'|'skipped'>}
+ */
+export async function syncMerchantClasses(merchantId) {
+    try {
+        const programs = await listProgramsWithGoogleClass(merchantId);
+        if (programs.length === 0) return 'skipped';
+
+        const merchant = await findMerchantProfile(merchantId);
+        const { defaultLogoUrl } = getGoogleWalletConfig();
+
+        for (const program of programs) {
+            await walletRequest('PATCH', `/loyaltyClass/${encodeURIComponent(program.google_wallet_class_id)}`, {
+                issuerName: merchant.name,
+                programLogo: programLogo(
+                    resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl),
+                    merchant.name
+                ),
+                reviewStatus: 'UNDER_REVIEW',
+            });
+        }
+        return 'ok';
+    } catch (err) {
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Actualizar plantillas del comercio falló (${detail})`);
         return 'failed';
     }
 }
