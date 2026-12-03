@@ -1,0 +1,34 @@
+// Constantes de dominio compartidas entre backend y web.
+// Las migraciones NO las importan a propósito: una migración ya aplicada debe
+// quedar congelada aunque estos valores cambien después.
+
+/** Roles de usuario. superadmin no pertenece a ningún comercio. */
+export const ROLES = Object.freeze({
+    SUPERADMIN: 'superadmin',
+    OWNER: 'owner', // dueño del comercio: configura todo
+    STAFF: 'staff', // empleado: escanea, pone sellos y redime
+});
+
+export const MERCHANT_STATUS = Object.freeze({
+    ACTIVE: 'active',
+    SUSPENDED: 'suspended',
+});
+
+export const CARD_STATUS = Object.freeze({
+    ACTIVE: 'active',
+    BLOCKED: 'blocked',
+});
+
+/** Tipos de movimiento de una tarjeta. Los movimientos solo se insertan. */
+export const TRANSACTION_TYPES = Object.freeze({
+    STAMP: 'stamp',
+    REDEMPTION: 'redemption',
+    ADJUSTMENT: 'adjustment',
+});
+
+/** Header temporal de desarrollo para fijar el comercio (lo reemplaza FID-11). */
+export const DEV_MERCHANT_HEADER = 'X-Merchant-Id';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
