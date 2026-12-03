@@ -1,38 +1,53 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Tema Rebono para shadcn/ui. Colores tomados del logo:
-   morado #6B00DC, naranja #FE9505, azul tinta #090C2F. */
+/* Tema Rebono · dirección A "Lima" (mockup de Claude Design, FID-39).
+   Navy #16173D · lima #D4F24A · violeta #6A4CE0 · fondo #F4F4F8. */
 :root {
-    --radius: 0.75rem;
+    --radius: 1rem;
 
-    --background: #ffffff;
-    --foreground: #090c2f;
+    --background: #f4f4f8;
+    --foreground: #16173d;
 
     --card: #ffffff;
-    --card-foreground: #090c2f;
+    --card-foreground: #16173d;
 
     --popover: #ffffff;
-    --popover-foreground: #090c2f;
+    --popover-foreground: #16173d;
 
-    --primary: #6b00dc;
-    --primary-foreground: #ffffff;
+    /* Acción principal: lima con texto navy */
+    --primary: #d4f24a;
+    --primary-foreground: #16173d;
 
-    --secondary: #f3ecff;
-    --secondary-foreground: #4a0099;
+    /* Superficies navy (barra lateral, panel de marca) */
+    --navy: #16173d;
+    --navy-foreground: #ffffff;
+    --navy-muted: #c9cae6;
+    --navy-subtle: #9a9bc4;
+    --navy-border: #2c2e5e;
 
-    --muted: #f5f4f8;
-    --muted-foreground: #64627a;
+    --secondary: #ffffff;
+    --secondary-foreground: #16173d;
 
-    --accent: #fe9505;
-    --accent-foreground: #2b1600;
+    --muted: #eeeef4;
+    --muted-foreground: #64668c;
 
-    --destructive: #dc2626;
+    /* Violeta para enlaces y acentos */
+    --accent: #6a4ce0;
+    --accent-foreground: #ffffff;
+    --link: #5b3fd9;
+    --link-hover: #3a22a8;
+
+    --soon: #2c2e5e;
+    --soon-foreground: #b9a9ff;
+
+    --success: #2e8a3e;
+    --destructive: #c2410c;
     --destructive-foreground: #ffffff;
 
-    --border: #e6e1f2;
-    --input: #d9d3ea;
-    --ring: #8b3dff;
+    --border: #e7e7ef;
+    --input: #e4e4ee;
+    --ring: #6a4ce0;
 }
 
 @theme inline {
@@ -44,24 +59,35 @@
     --color-popover-foreground: var(--popover-foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    --color-navy: var(--navy);
+    --color-navy-foreground: var(--navy-foreground);
+    --color-navy-muted: var(--navy-muted);
+    --color-navy-subtle: var(--navy-subtle);
+    --color-navy-border: var(--navy-border);
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-muted: var(--muted);
     --color-muted-foreground: var(--muted-foreground);
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
+    --color-link: var(--link);
+    --color-link-hover: var(--link-hover);
+    --color-soon: var(--soon);
+    --color-soon-foreground: var(--soon-foreground);
+    --color-success: var(--success);
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);
 
-    --radius-sm: calc(var(--radius) - 4px);
-    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 8px);
+    --radius-md: calc(var(--radius) - 4px);
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) + 4px);
 
-    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-sans: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+    --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -70,6 +96,11 @@
     }
 
     body {
-        @apply bg-background text-foreground antialiased;
+        @apply bg-background font-sans text-foreground antialiased;
     }
+}
+
+@utility font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
 }
