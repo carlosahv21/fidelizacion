@@ -9,9 +9,12 @@ import {
     emailExists,
     findSessionUserById,
     findUserForLogin,
+    touchLastLogin,
 } from '#domains/users/users.repository.js';
 
-const BCRYPT_ROUNDS = 12;
+export const BCRYPT_ROUNDS = 12;
+
+export const hashPassword = (password) => bcrypt.hash(password, BCRYPT_ROUNDS);
 const INVALID_CREDENTIALS = 'Correo o contraseña incorrectos';
 
 // Hash de relleno: si el correo no existe igual se compara una contraseña,
@@ -21,7 +24,13 @@ const DUMMY_HASH = bcrypt.hashSync('rebono-dummy-password', BCRYPT_ROUNDS);
 /** Lo que el API muestra de la sesión. Nunca incluye password_hash. */
 export function toSessionPayload(row) {
     return {
-        user: { id: row.id, name: row.name, email: row.email, role: row.role },
+        user: {
+            id: row.id,
+            name: row.name,
+            email: row.email,
+            role: row.role,
+            mustChangePassword: Boolean(row.must_change_password),
+        },
         merchant: row.merchant_id
             ? {
                   id: row.merchant_id,
@@ -44,7 +53,7 @@ export function assertCanSignIn(row) {
     }
 }
 
-const EMAIL_TAKEN = () => new AppError('Ya existe una cuenta con ese correo', 409, 'EMAIL_TAKEN');
+export const EMAIL_TAKEN = () => new AppError('Ya existe una cuenta con ese correo', 409, 'EMAIL_TAKEN');
 
 /** Crea comercio + dueño en una transacción. Devuelve la sesión del nuevo dueño. */
 export async function registerOwner({ businessName, ownerName, email, password }) {
@@ -83,6 +92,7 @@ export async function login({ email, password }) {
     }
 
     assertCanSignIn(row);
+    await touchLastLogin(row.id);
     const { password_hash: _omit, ...sessionRow } = row;
     return sessionRow;
 }

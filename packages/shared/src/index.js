@@ -30,7 +30,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 export const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
 
-export { registerSchema, loginSchema, PASSWORD_MIN, PASSWORD_MAX } from './auth.js';
+export {
+    registerSchema,
+    loginSchema,
+    memberCreateSchema,
+    memberUpdateSchema,
+    accountProfileSchema,
+    changePasswordSchema,
+    PASSWORD_MIN,
+    PASSWORD_MAX,
+} from './auth.js';
 export {
     MERCHANT_CATEGORIES,
     MERCHANT_CATEGORY_VALUES,

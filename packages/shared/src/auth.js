@@ -37,6 +37,37 @@ export const registerSchema = z.object({
     password: newPassword,
 });
 
+const roleField = z.enum(['owner', 'staff'], { error: 'Elige un rol' });
+
+const personName = z
+    .string({ error: 'Ingresa el nombre' })
+    .trim()
+    .min(1, 'Ingresa el nombre')
+    .min(2, 'El nombre debe tener al menos 2 caracteres')
+    .max(120, 'El nombre es demasiado largo');
+
+/** Alta de un miembro del equipo (FID-13). La contraseña la genera Rebono. */
+export const memberCreateSchema = z.object({ name: personName, email, role: roleField });
+
+/** Cambio de rol o de estado de un miembro (FID-13). */
+export const memberUpdateSchema = z
+    .object({ role: roleField.optional(), isActive: z.boolean().optional() })
+    .refine((v) => v.role !== undefined || v.isActive !== undefined, { error: 'No hay cambios para guardar' });
+
+/** "Mi cuenta": nombre propio (FID-13). */
+export const accountProfileSchema = z.object({ name: personName });
+
+/** Cambio de la contraseña propia (FID-13). */
+export const changePasswordSchema = z
+    .object({
+        currentPassword: z.string({ error: 'Ingresa tu contraseña actual' }).min(1, 'Ingresa tu contraseña actual'),
+        newPassword: newPassword,
+    })
+    .refine((v) => v.currentPassword !== v.newPassword, {
+        error: 'La nueva contraseña debe ser distinta a la actual',
+        path: ['newPassword'],
+    });
+
 export const loginSchema = z.object({
     email,
     password: z

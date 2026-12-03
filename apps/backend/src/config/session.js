@@ -23,18 +23,20 @@ export function assertSessionConfig() {
     }
 }
 
-export function signSession(userId) {
-    return jwt.sign({ sub: userId }, process.env.JWT_SECRET, {
+/** El token lleva el id y la versión de sesión del usuario (FID-13). */
+export function signSession(userId, version = 1) {
+    return jwt.sign({ sub: userId, ver: version }, process.env.JWT_SECRET, {
         algorithm: 'HS256',
         expiresIn: `${SESSION_DAYS}d`,
     });
 }
 
-/** Devuelve el id del usuario o null si el token es inválido o venció. */
+/** Devuelve { userId, version } o null si el token es inválido o venció. */
 export function verifySession(token) {
     try {
         const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-        return typeof payload.sub === 'string' ? payload.sub : null;
+        if (typeof payload.sub !== 'string') return null;
+        return { userId: payload.sub, version: Number.isInteger(payload.ver) ? payload.ver : 1 };
     } catch {
         return null;
     }

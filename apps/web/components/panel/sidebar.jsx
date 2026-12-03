@@ -34,11 +34,14 @@ const MAIN_NAV = [
     { label: 'Material promocional', icon: Printer },
 ];
 
-// Configuración (perfil del negocio, FID-12) es solo del dueño: al empleado no se le muestra.
-const secondaryNav = (role) => [
-    { label: 'Equipo', icon: UserRound },
-    ...(role === ROLES.OWNER ? [{ label: 'Configuración', icon: Settings, href: '/panel/configuracion' }] : []),
-];
+// Equipo (FID-13) y Configuración (FID-12) son solo del dueño: al empleado no se le muestran.
+const secondaryNav = (role) =>
+    role === ROLES.OWNER
+        ? [
+              { label: 'Equipo', icon: UserRound, href: '/panel/equipo' },
+              { label: 'Configuración', icon: Settings, href: '/panel/configuracion' },
+          ]
+        : [];
 
 function NavItem({ item, active, onNavigate }) {
     const Icon = item.icon;
@@ -93,22 +96,31 @@ export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
                 {MAIN_NAV.map((item) => (
                     <NavItem key={item.label} item={item} active={item.href === pathname} onNavigate={onNavigate} />
                 ))}
-                <div className="mx-2 my-2.5 h-px bg-navy-border" />
+                {secondaryNav(user.role).length > 0 && <div className="mx-2 my-2.5 h-px bg-navy-border" />}
                 {secondaryNav(user.role).map((item) => (
                     <NavItem key={item.label} item={item} active={item.href === pathname} onNavigate={onNavigate} />
                 ))}
             </nav>
 
             <div className="mt-auto border-t border-navy-border pt-4">
-                <div className="flex items-center gap-2.5 px-2">
+                <Link
+                    href="/panel/cuenta"
+                    onClick={onNavigate}
+                    title="Mi cuenta"
+                    aria-current={pathname === '/panel/cuenta' ? 'page' : undefined}
+                    className={cn(
+                        'flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-white/5',
+                        pathname === '/panel/cuenta' && 'bg-white/10'
+                    )}
+                >
                     <div className="grid size-8 shrink-0 place-items-center rounded-full bg-navy-border text-xs font-bold text-white">
                         {initialsOf(user.name)}
                     </div>
                     <div className="min-w-0 flex-1">
                         <div className="truncate text-[13px] font-semibold text-white">{user.name}</div>
-                        <div className="text-[11px] text-navy-subtle">{ROLE_LABELS[user.role] ?? user.role}</div>
+                        <div className="text-[11px] text-navy-subtle">{ROLE_LABELS[user.role] ?? user.role} · Mi cuenta</div>
                     </div>
-                </div>
+                </Link>
                 <button
                     type="button"
                     onClick={onLogout}

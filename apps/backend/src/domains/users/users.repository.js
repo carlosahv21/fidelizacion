@@ -9,6 +9,8 @@ const SESSION_COLUMNS = [
     'u.email',
     'u.role',
     'u.is_active',
+    'u.must_change_password',
+    'u.session_version',
     'u.merchant_id',
     'm.name as merchant_name',
     'm.slug as merchant_slug',
@@ -41,4 +43,48 @@ export async function createUser(trx, { merchantId, role, name, email, passwordH
         .insert({ merchant_id: merchantId, role, name, email, password_hash: passwordHash })
         .returning('id');
     return user.id;
+}
+
+export async function createUserWithFlags(trx, { merchantId, role, name, email, passwordHash, mustChangePassword }) {
+    const [user] = await trx('users')
+        .insert({
+            merchant_id: merchantId,
+            role,
+            name,
+            email,
+            password_hash: passwordHash,
+            must_change_password: mustChangePassword,
+        })
+        .returning('id');
+    return user.id;
+}
+
+export function touchLastLogin(userId) {
+    return knex('users').where({ id: userId }).update({ last_login_at: knex.fn.now() });
+}
+
+/** Incluye password_hash: solo para verificar la contraseña actual. */
+export function findUserWithHash(userId) {
+    return knex('users').where({ id: userId }).first('id', 'password_hash', 'session_version');
+}
+
+/**
+ * Cambia la contraseña y sube session_version: todas las sesiones abiertas con
+ * la contraseña anterior dejan de valer. Devuelve la versión nueva.
+ */
+export async function setPassword(userId, passwordHash, { mustChangePassword }, trx = knex) {
+    const [row] = await trx('users')
+        .where({ id: userId })
+        .update({
+            password_hash: passwordHash,
+            must_change_password: mustChangePassword,
+            session_version: trx.raw('session_version + 1'),
+            updated_at: trx.fn.now(),
+        })
+        .returning('session_version');
+    return row.session_version;
+}
+
+export function updateUserName(userId, name) {
+    return knex('users').where({ id: userId }).update({ name, updated_at: knex.fn.now() });
 }

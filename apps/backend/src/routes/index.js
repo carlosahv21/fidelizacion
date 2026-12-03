@@ -1,18 +1,25 @@
 import { Router } from 'express';
-import { authenticate, requireMerchant, requireRole } from '#shared/middlewares/authMiddleware.js';
+import {
+    authenticate,
+    requireMerchant,
+    requirePasswordChanged,
+    requireRole,
+} from '#shared/middlewares/authMiddleware.js';
 import { ROLES } from '@rebono/shared';
 import customersRoutes from '#domains/customers/customers.routes.js';
 import cardsRoutes from '#domains/cards/cards.routes.js';
 import merchantRoutes from '#domains/merchants/merchant.routes.js';
+import teamRoutes from '#domains/team/team.routes.js';
 
 const router = Router();
 
 // Todo lo que cuelga de aquí es dato de un comercio: exige sesión de un usuario
 // del comercio (dueño o empleado). El comercio sale de la sesión (req.merchantId).
-router.use(authenticate, requireMerchant, requireRole(ROLES.OWNER, ROLES.STAFF));
+router.use(authenticate, requirePasswordChanged, requireMerchant, requireRole(ROLES.OWNER, ROLES.STAFF));
 
 router.use('/customers', customersRoutes);
 router.use('/cards', cardsRoutes);
 router.use('/merchant', merchantRoutes);
+router.use('/team', requireRole(ROLES.OWNER), teamRoutes);
 
 export default router;
