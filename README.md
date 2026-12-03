@@ -42,3 +42,11 @@ packages/shared  Constantes compartidas (@rebono/shared)
 | loyalty_programs | Plantilla de la tarjeta: sellos requeridos, premio, colores, logo |
 | cards | Tarjeta del cliente: sellos actuales, premios canjeados, ids de Wallet |
 | card_transactions | Historial: sello, redención, ajuste |
+
+## Google Wallet (FID-9)
+
+- Variables en `apps/backend/.env`: `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_CREDENTIALS_PATH`
+  (llave JSON de la cuenta de servicio, fuera del repo) y `WALLET_DEFAULT_LOGO_URL`.
+- `POST /api/cards/:id/google-wallet` → `{ saveUrl }` para agregar la tarjeta a Google Wallet.
+- `POST /api/cards/:id/stamps` con `{ "quantity": 1 }` → suma sellos y actualiza la tarjeta en el teléfono.
+- La cuenta de emisor está en modo demo: solo los usuarios de la consola de Google Pay & Wallet pueden guardar tarjetas.
