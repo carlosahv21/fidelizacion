@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+dist/
+build/
+
+# Turbo
+.turbo/
+
+# Env files (solo se versionan los .env.example)
+.env
+.env.local
+.env.*.local
+.env.production
+*.env.production-local
+
+# Credenciales de Wallet (Google service account, certificados Apple). Nunca versionar.
+*.p12
+*.p8
+*.pem
+service-account*.json
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+
+.agents/
+.claude/
