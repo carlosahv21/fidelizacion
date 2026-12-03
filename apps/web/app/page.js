@@ -1,9 +1,19 @@
-// Esqueleto (FID-10). Las pantallas del comercio y del cliente llegan en sus tarjetas.
+'use client';
+
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useSession } from '@/hooks/use-session';
+import { FullScreenLoader } from '@/components/full-screen-loader';
+
+// "/" solo decide a dónde ir: al panel con sesión, al login sin ella.
 export default function Home() {
-    return (
-        <main style={{ padding: 32 }}>
-            <h1>Rebono</h1>
-            <p>Proyecto en construcción.</p>
-        </main>
-    );
+    const router = useRouter();
+    const { status } = useSession();
+
+    useEffect(() => {
+        if (status === 'authenticated') router.replace('/panel');
+        else if (status === 'unauthenticated' || status === 'error') router.replace('/ingresar');
+    }, [status, router]);
+
+    return <FullScreenLoader />;
 }

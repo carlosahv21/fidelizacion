@@ -3,12 +3,22 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
 
 import knex from '#config/knex.js';
 import ApiResponse from '#shared/utils/apiResponse.js';
 import errorHandler from '#shared/middlewares/errorHandler.js';
-import { isDevTenantHeaderEnabled } from '#shared/middlewares/tenantMiddleware.js';
+import { assertSessionConfig } from '#config/session.js';
 import routes from '#routes/index.js';
+import authRoutes from '#domains/auth/auth.routes.js';
+
+// Sin JWT_SECRET no se arranca: las sesiones no serían seguras.
+try {
+    assertSessionConfig();
+} catch (err) {
+    console.error(`\n❌ ${err.message}\n`);
+    process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -27,6 +37,7 @@ app.use(morgan('dev'));
 app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(helmet());
 app.use(express.json({ limit: '100kb' }));
+app.use(cookieParser());
 
 // Salud: confirma que el proceso responde y que la base está conectada.
 app.get('/api/health', async (req, res) => {
@@ -39,6 +50,7 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
+app.use('/api/auth', authRoutes);
 app.use('/api', routes);
 
 app.use((req, res) => {
@@ -50,7 +62,4 @@ app.use(errorHandler);
 app.listen(PORT, () => {
     console.log(`🚀 API en http://localhost:${PORT}`);
     console.log(`Entorno: ${process.env.NODE_ENV || 'development'}`);
-    if (isDevTenantHeaderEnabled()) {
-        console.log('⚠️  Header X-Merchant-Id habilitado (solo desarrollo, lo reemplaza FID-11)');
-    }
 });

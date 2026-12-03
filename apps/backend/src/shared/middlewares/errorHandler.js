@@ -10,7 +10,7 @@ const errorHandler = (err, req, res, next) => {
     let message = err.isOperational ? err.message : 'Error interno del servidor';
 
     // Violación de unicidad en PostgreSQL (p. ej. teléfono repetido en el comercio).
-    if (err.code === '23505') {
+    if (err.code === '23505' && !err.isOperational) {
         status = 409;
         message = 'El registro ya existe';
     }
@@ -22,7 +22,7 @@ const errorHandler = (err, req, res, next) => {
 
     const error = process.env.NODE_ENV === 'production' || err.isOperational ? null : err.message;
 
-    return ApiResponse.error(res, status, message, { code: err.errorCode, error });
+    return ApiResponse.error(res, status, message, { code: err.errorCode, data: err.data, error });
 };
 
 export default errorHandler;

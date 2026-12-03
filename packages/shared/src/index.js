@@ -26,9 +26,8 @@ export const TRANSACTION_TYPES = Object.freeze({
     ADJUSTMENT: 'adjustment',
 });
 
-/** Header temporal de desarrollo para fijar el comercio (lo reemplaza FID-11). */
-export const DEV_MERCHANT_HEADER = 'X-Merchant-Id';
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
+
+export { registerSchema, loginSchema, PASSWORD_MIN, PASSWORD_MAX } from './auth.js';
