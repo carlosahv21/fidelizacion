@@ -4,6 +4,7 @@
 // no lo duplica, solo muestra sus ids.
 // La misma persona (mismo teléfono) aparece en ambos comercios como dos
 // clientes distintos: así se ve que los clientes están separados por comercio.
+import bcrypt from 'bcryptjs';
 import knex from '#config/knex.js';
 
 if (process.env.NODE_ENV === 'production') {
@@ -12,6 +13,9 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const SHARED_PHONE = '3000000000';
+
+// Contraseña de desarrollo de los usuarios demo (FID-11). Solo para local.
+const DEV_PASSWORD = 'Rebono2026!';
 
 const MERCHANTS = [
     {
@@ -75,19 +79,30 @@ async function seedMerchant(trx, def) {
     return { ...merchant, created: true };
 }
 
+/** Asigna DEV_PASSWORD a los usuarios demo que aún no tienen contraseña. */
+async function setDevPasswords(trx) {
+    const emails = MERCHANTS.flatMap((m) => [m.owner.email, m.staff.email]);
+    const hash = await bcrypt.hash(DEV_PASSWORD, 12);
+    return trx('users').whereIn('email', emails).whereNull('password_hash').update({ password_hash: hash });
+}
+
 async function run() {
     try {
         const results = await knex.transaction(async (trx) => {
             const out = [];
             for (const def of MERCHANTS) out.push(await seedMerchant(trx, def));
+            await setDevPasswords(trx);
             return out;
         });
 
-        console.log('\n✅ Datos de prueba listos. Usa estos ids en el header X-Merchant-Id:\n');
-        results.forEach((m) => {
+        console.log('\n✅ Datos de prueba listos. Usuarios para iniciar sesión:\n');
+        results.forEach((m, i) => {
+            const def = MERCHANTS[i];
             console.log(`   ${m.name}${m.created ? '' : ' (ya existía)'}`);
-            console.log(`   X-Merchant-Id: ${m.id}\n`);
+            console.log(`     Dueño:    ${def.owner.email}`);
+            console.log(`     Empleado: ${def.staff.email}\n`);
         });
+        console.log(`   Contraseña de todos: ${DEV_PASSWORD}\n`);
     } catch (err) {
         console.error('❌ Error en seed:dev:', err.message);
         process.exitCode = 1;
