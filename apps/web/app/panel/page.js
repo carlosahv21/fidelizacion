@@ -1,14 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { Layers, Plus, ScanLine, Search, Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePanelSession } from '@/lib/session-context';
 import { SoonBadge } from '@/components/ui/soon-badge';
 
-// Accesos rápidos del mockup 1a. Se activan en sus tarjetas (FID-21, FID-14, FID-28).
+// Accesos rápidos del mockup 1a. Con href ya funcionan; el resto se activa en su tarjeta (FID-21, FID-28).
 const QUICK_ACTIONS = [
     { label: 'Escanear tarjeta', icon: ScanLine, primary: true },
-    { label: 'Crear programa', icon: Plus },
+    { label: 'Crear programa', icon: Plus, href: '/panel/programas' },
     { label: 'Consultar clientes', icon: Search },
 ];
 
@@ -32,6 +33,20 @@ const STEPS = [
 
 function QuickAction({ action }) {
     const Icon = action.icon;
+    if (action.href) {
+        return (
+            <Link
+                href={action.href}
+                className={cn(
+                    'flex items-center gap-2.5 rounded-xl px-[18px] py-3 text-sm transition',
+                    action.primary ? 'bg-primary font-bold text-navy hover:brightness-95' : 'border border-input bg-card font-semibold hover:bg-muted'
+                )}
+            >
+                <Icon className="size-[18px]" strokeWidth={action.primary ? 2.2 : 2} aria-hidden />
+                {action.label}
+            </Link>
+        );
+    }
     return (
         <div
             aria-disabled="true"

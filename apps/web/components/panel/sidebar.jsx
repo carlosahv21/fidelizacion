@@ -26,7 +26,7 @@ import { SoonBadge } from '@/components/ui/soon-badge';
 const MAIN_NAV = [
     { label: 'Inicio', icon: House, href: '/panel' },
     { label: 'Escáner', icon: ScanLine },
-    { label: 'Programas', icon: Layers },
+    { label: 'Programas', icon: Layers, href: '/panel/programas' },
     { label: 'Clientes', icon: Users },
     { label: 'Recompensas', icon: Gift },
     { label: 'Analítica', icon: BarChart3 },

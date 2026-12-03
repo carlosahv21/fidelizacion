@@ -1,0 +1,392 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Check, Loader2, Minus, Plus, Sparkles } from 'lucide-react';
+import {
+    BRAND_COLOR_PRESETS,
+    PROGRAM_TEMPLATES,
+    ROLES,
+    STAMPS_MAX,
+    STAMPS_MIN,
+    STAMP_ICONS,
+    findTemplate,
+    programSchema,
+    suggestTemplate,
+} from '@rebono/shared';
+import { merchantApi, programsApi } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { readableTextOn, usePanelSession } from '@/lib/session-context';
+import { FormField, applyServerFieldErrors } from '@/components/auth/form-field';
+import { CardPreview } from '@/components/program/card-preview';
+import { StampBanner } from '@/components/program/stamp-banner';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+const toFormValues = (p) => ({
+    name: p.name,
+    stampsRequired: p.stampsRequired,
+    rewardDescription: p.rewardDescription,
+    template: p.template,
+    backgroundColor: p.backgroundColor,
+    stampIcon: p.stampIcon,
+});
+
+const fromTemplate = (tpl, brandColor) => ({
+    name: tpl.defaultName,
+    stampsRequired: tpl.defaultStamps,
+    rewardDescription: tpl.defaultReward,
+    template: tpl.id,
+    backgroundColor: (brandColor || tpl.backgroundColor).toUpperCase(),
+    stampIcon: tpl.stampIcon,
+});
+
+function TemplateChooser({ suggestedId, onChoose }) {
+    const ordered = [...PROGRAM_TEMPLATES].sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0));
+    return (
+        <div className="flex flex-col gap-[18px]">
+            <div>
+                <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Crea tu programa</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                    Elige una plantilla para empezar. Después puedes cambiar el nombre, los sellos, el premio y los colores.
+                </p>
+            </div>
+            <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                {ordered.map((tpl) => (
+                    <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => onChoose(tpl)}
+                        className={cn(
+                            'group overflow-hidden rounded-2xl border bg-card text-left transition hover:-translate-y-0.5 hover:shadow-lg',
+                            tpl.id === suggestedId && 'ring-2 ring-primary'
+                        )}
+                    >
+                        <StampBanner
+                            template={tpl.id}
+                            backgroundColor={tpl.backgroundColor}
+                            stampIcon={tpl.stampIcon}
+                            stampsRequired={tpl.defaultStamps}
+                            filled={Math.ceil(tpl.defaultStamps / 3)}
+                        />
+                        <div className="flex items-center gap-2 px-4 py-3">
+                            <div className="min-w-0 flex-1">
+                                <div className="font-display font-bold">{tpl.label}</div>
+                                <div className="truncate text-xs text-muted-foreground">
+                                    {tpl.defaultStamps} sellos · {tpl.defaultReward}
+                                </div>
+                            </div>
+                            {tpl.id === suggestedId && (
+                                <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-navy">
+                                    <Sparkles className="size-3" aria-hidden /> Sugerida
+                                </span>
+                            )}
+                        </div>
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function IconPath({ path, className }) {
+    return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d={path} />
+        </svg>
+    );
+}
+
+function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onCancel }) {
+    const [notice, setNotice] = useState(null);
+    const [filled, setFilled] = useState(Math.min(3, initialValues.stampsRequired));
+
+    const { register, handleSubmit, setValue, setError, watch, reset, formState: { errors, isSubmitting, isDirty } } = useForm({
+        resolver: zodResolver(programSchema),
+        defaultValues: initialValues,
+    });
+
+    const values = watch();
+    const required = Number(values.stampsRequired) || STAMPS_MIN;
+    const tpl = findTemplate(values.template);
+
+    const colorOptions = useMemo(
+        () => [...new Set([profile.brandColor, tpl.backgroundColor, ...BRAND_COLOR_PRESETS].filter(Boolean).map((c) => c.toUpperCase()))].slice(0, 9),
+        [profile.brandColor, tpl.backgroundColor]
+    );
+
+    const setStamps = (n) => {
+        const next = Math.min(STAMPS_MAX, Math.max(STAMPS_MIN, n));
+        setValue('stampsRequired', next, { shouldDirty: true, shouldValidate: true });
+        setFilled((f) => Math.min(f, next));
+    };
+
+    const onSubmit = async (data) => {
+        setNotice(null);
+        try {
+            if (program) {
+                const { program: saved, walletSync } = await programsApi.update(program.id, data);
+                reset(toFormValues(saved));
+                onSaved(saved);
+                setNotice(
+                    walletSync === 'failed'
+                        ? { type: 'warning', text: 'Programa guardado. No se pudieron actualizar todas las tarjetas en Google Wallet; se intentará de nuevo la próxima vez que guardes.' }
+                        : { type: 'success', text: walletSync === 'ok' ? 'Programa guardado. Las tarjetas en Google Wallet se actualizaron.' : 'Programa guardado.' }
+                );
+            } else {
+                const saved = await programsApi.create(data);
+                reset(toFormValues(saved));
+                onSaved(saved);
+                setNotice({ type: 'success', text: 'Programa creado.' });
+            }
+        } catch (err) {
+            if (err.code === 'STAMPS_BELOW_CUSTOMERS') setError('stampsRequired', { type: 'server', message: err.message });
+            else if (!applyServerFieldErrors(err, setError)) setNotice({ type: 'error', text: err.message });
+        }
+    };
+
+    return (
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-[18px]">
+            <div className="flex flex-wrap items-end gap-4">
+                <div className="flex-1">
+                    <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">
+                        {program ? 'Tu programa' : 'Nuevo programa'}
+                    </h1>
+                    <p className="mt-1.5 text-sm text-muted-foreground">Así verán tus clientes la tarjeta en su celular.</p>
+                </div>
+                {!program && (
+                    <Button type="button" variant="outline" onClick={onCancel}>
+                        Cambiar plantilla
+                    </Button>
+                )}
+            </div>
+
+            {notice && (
+                <Alert
+                    variant={notice.type === 'error' ? 'destructive' : 'default'}
+                    className={cn(
+                        notice.type === 'success' && 'border-success/30 bg-success/5 text-success',
+                        notice.type === 'warning' && 'border-amber-300 bg-amber-50 text-amber-900'
+                    )}
+                >
+                    {notice.text}
+                </Alert>
+            )}
+
+            <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+                <div className="grid gap-3.5">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>El programa</CardTitle>
+                            <CardDescription>Qué gana el cliente y cuántas visitas necesita.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-4">
+                            <FormField id="name" label="Nombre del programa" register={register} error={errors.name?.message} />
+
+                            <div className="grid gap-2">
+                                <Label htmlFor="stampsRequired">Sellos para el premio</Label>
+                                <div className="flex items-center gap-2">
+                                    <Button type="button" variant="outline" size="icon" aria-label="Menos sellos" onClick={() => setStamps(required - 1)} disabled={required <= STAMPS_MIN}>
+                                        <Minus aria-hidden />
+                                    </Button>
+                                    <Input id="stampsRequired" type="number" inputMode="numeric" min={STAMPS_MIN} max={STAMPS_MAX} className="w-20 text-center" {...register('stampsRequired', { valueAsNumber: true })} />
+                                    <Button type="button" variant="outline" size="icon" aria-label="Más sellos" onClick={() => setStamps(required + 1)} disabled={required >= STAMPS_MAX}>
+                                        <Plus aria-hidden />
+                                    </Button>
+                                    <span className="text-xs text-muted-foreground">
+                                        Entre {STAMPS_MIN} y {STAMPS_MAX}
+                                    </span>
+                                </div>
+                                {errors.stampsRequired && <p className="text-sm text-destructive">{errors.stampsRequired.message}</p>}
+                            </div>
+
+                            <FormField id="rewardDescription" label="Premio" placeholder="Ej: Un café gratis" register={register} error={errors.rewardDescription?.message} />
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Diseño</CardTitle>
+                            <CardDescription>Plantilla, color de la tarjeta e ícono de los sellos.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-5">
+                            <div className="grid gap-2">
+                                <Label>Plantilla</Label>
+                                <div className="flex flex-wrap gap-2">
+                                    {PROGRAM_TEMPLATES.map((t) => (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setValue('template', t.id, { shouldDirty: true });
+                                                setValue('stampIcon', t.stampIcon, { shouldDirty: true });
+                                            }}
+                                            className={cn(
+                                                'rounded-full border px-3 py-1.5 text-sm font-medium transition',
+                                                values.template === t.id ? 'border-navy bg-navy text-white' : 'bg-card hover:bg-muted'
+                                            )}
+                                        >
+                                            {t.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label>Color de la tarjeta</Label>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {colorOptions.map((color) => {
+                                        const selected = values.backgroundColor?.toUpperCase() === color;
+                                        return (
+                                            <button
+                                                key={color}
+                                                type="button"
+                                                aria-label={color}
+                                                aria-pressed={selected}
+                                                onClick={() => setValue('backgroundColor', color, { shouldDirty: true, shouldValidate: true })}
+                                                className={cn('grid size-9 place-items-center rounded-full ring-offset-2 transition', selected ? 'ring-2 ring-foreground' : 'hover:scale-105')}
+                                                style={{ backgroundColor: color, color: readableTextOn(color) }}
+                                            >
+                                                {selected && <Check className="size-4" strokeWidth={3} aria-hidden />}
+                                            </button>
+                                        );
+                                    })}
+                                    <input
+                                        type="color"
+                                        aria-label="Color propio"
+                                        value={/^#[0-9A-Fa-f]{6}$/.test(values.backgroundColor || '') ? values.backgroundColor : '#6A4CE0'}
+                                        onChange={(e) => setValue('backgroundColor', e.target.value.toUpperCase(), { shouldDirty: true, shouldValidate: true })}
+                                        className="h-9 w-12 cursor-pointer rounded-lg border border-input bg-card p-0.5"
+                                    />
+                                </div>
+                                {errors.backgroundColor && <p className="text-sm text-destructive">{errors.backgroundColor.message}</p>}
+                            </div>
+
+                            <div className="grid gap-2">
+                                <Label>Ícono del sello</Label>
+                                <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                                    {STAMP_ICONS.map((icon) => {
+                                        const selected = values.stampIcon === icon.id;
+                                        return (
+                                            <button
+                                                key={icon.id}
+                                                type="button"
+                                                title={icon.label}
+                                                aria-label={icon.label}
+                                                aria-pressed={selected}
+                                                onClick={() => setValue('stampIcon', icon.id, { shouldDirty: true })}
+                                                className={cn(
+                                                    'grid aspect-square place-items-center rounded-xl border transition',
+                                                    selected ? 'border-navy bg-navy text-primary' : 'bg-card hover:bg-muted'
+                                                )}
+                                            >
+                                                <IconPath path={icon.path} className="size-6" />
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+
+                {/* En el celular la vista previa va primero: es lo que el dueño quiere ver. */}
+                <div className="order-first grid gap-3 lg:sticky lg:top-6 lg:order-none">
+                    <CardPreview merchant={merchant} values={values} filled={filled} />
+                    <div className="mx-auto grid w-full max-w-[360px] gap-1.5 rounded-xl border bg-card px-4 py-3">
+                        <Label htmlFor="simulate" className="justify-between">
+                            Simular sellos <span className="text-muted-foreground">{Math.min(filled, required)} de {required}</span>
+                        </Label>
+                        <input id="simulate" type="range" min={0} max={required} value={Math.min(filled, required)} onChange={(e) => setFilled(Number(e.target.value))} className="accent-[#6A4CE0]" />
+                    </div>
+                </div>
+            </div>
+
+            <div className="flex justify-end">
+                <Button type="submit" size="lg" disabled={isSubmitting || (program && !isDirty)} className="w-full sm:w-auto">
+                    {isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
+                    {program ? 'Guardar cambios' : 'Crear programa'}
+                </Button>
+            </div>
+        </form>
+    );
+}
+
+function ReadOnlyProgram({ merchant, program }) {
+    const [filled, setFilled] = useState(Math.min(3, program.stampsRequired));
+    return (
+        <div className="flex flex-col gap-[18px]">
+            <div>
+                <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Programa activo</h1>
+                <p className="mt-1.5 text-sm text-muted-foreground">Solo el dueño puede modificarlo.</p>
+            </div>
+            <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{program.name}</CardTitle>
+                        <CardDescription>
+                            {program.stampsRequired} sellos · Premio: {program.rewardDescription}
+                        </CardDescription>
+                    </CardHeader>
+                </Card>
+                <div className="grid gap-3">
+                    <CardPreview merchant={merchant} values={program} filled={filled} />
+                    <input aria-label="Simular sellos" type="range" min={0} max={program.stampsRequired} value={filled} onChange={(e) => setFilled(Number(e.target.value))} className="mx-auto w-full max-w-[360px] accent-[#6A4CE0]" />
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// Programas (FID-14): un programa activo por comercio. Dueño edita; empleado solo ve.
+export default function ProgramsPage() {
+    const { user, merchant } = usePanelSession();
+    const isOwner = user.role === ROLES.OWNER;
+
+    const [state, setState] = useState({ loading: true, error: null, program: null, profile: null });
+    const [draft, setDraft] = useState(null); // valores iniciales al elegir plantilla
+
+    useEffect(() => {
+        Promise.all([programsApi.getActive(), merchantApi.getProfile()])
+            .then(([program, profile]) => setState({ loading: false, error: null, program, profile }))
+            .catch((err) => setState({ loading: false, error: err.message, program: null, profile: null }));
+    }, []);
+
+    if (state.loading) {
+        return (
+            <div className="flex items-center gap-2 text-muted-foreground">
+                <Loader2 className="size-5 animate-spin text-accent" aria-hidden /> Cargando programa…
+            </div>
+        );
+    }
+    if (state.error) return <Alert variant="destructive" className="max-w-lg">{state.error}</Alert>;
+
+    const { program, profile } = state;
+
+    if (!isOwner) {
+        return program ? (
+            <ReadOnlyProgram merchant={merchant} program={program} />
+        ) : (
+            <Alert className="max-w-lg">Tu comercio aún no tiene un programa. El dueño puede crearlo desde aquí.</Alert>
+        );
+    }
+
+    const onSaved = (saved) => {
+        setState((s) => ({ ...s, program: saved }));
+        setDraft(null);
+    };
+
+    if (program) {
+        return <ProgramEditor key={program.id} merchant={merchant} profile={profile} program={program} initialValues={toFormValues(program)} onSaved={onSaved} />;
+    }
+
+    if (draft) {
+        return <ProgramEditor key={draft.template} merchant={merchant} profile={profile} program={null} initialValues={draft} onSaved={onSaved} onCancel={() => setDraft(null)} />;
+    }
+
+    return <TemplateChooser suggestedId={suggestTemplate(profile.category).id} onChoose={(tpl) => setDraft(fromTemplate(tpl, profile.brandColor))} />;
+}

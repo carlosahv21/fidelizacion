@@ -13,6 +13,7 @@ import routes from '#routes/index.js';
 import { STORAGE_DIR } from '#services/storage/fileStorage.js';
 import authRoutes from '#domains/auth/auth.routes.js';
 import accountRoutes from '#domains/account/account.routes.js';
+import publicRoutes from '#domains/public/public.routes.js';
 
 // Sin JWT_SECRET no se arranca: las sesiones no serían seguras.
 try {
@@ -61,6 +62,7 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/account', accountRoutes);
+app.use('/api/public', publicRoutes);
 app.use('/api', routes);
 
 app.use((req, res) => {
