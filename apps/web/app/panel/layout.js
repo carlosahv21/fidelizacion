@@ -20,9 +20,13 @@ export default function PanelLayout({ children }) {
     const [loggingOut, setLoggingOut] = useState(false);
     const closeMenu = useCallback(() => setMenuOpen(false), []);
 
+    const mustChangePassword = Boolean(session?.user?.mustChangePassword);
+
     useEffect(() => {
         if (status === 'unauthenticated') router.replace('/ingresar');
-    }, [status, router]);
+        // Contraseña temporal: primero hay que cambiarla (FID-13).
+        if (status === 'authenticated' && mustChangePassword) router.replace('/cambiar-contrasena');
+    }, [status, mustChangePassword, router]);
 
     const logout = async () => {
         setLoggingOut(true);
@@ -43,7 +47,7 @@ export default function PanelLayout({ children }) {
         );
     }
 
-    if (status !== 'authenticated') return <FullScreenLoader />;
+    if (status !== 'authenticated' || mustChangePassword) return <FullScreenLoader />;
 
     const sidebarProps = { session, onLogout: logout, loggingOut };
 

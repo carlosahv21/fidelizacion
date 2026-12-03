@@ -48,3 +48,15 @@ export const merchantApi = {
     },
     deleteLogo: () => api('/merchant/logo', { method: 'DELETE' }),
 };
+
+export const teamApi = {
+    list: () => api('/team'),
+    add: (values) => api('/team', { method: 'POST', body: values }),
+    update: (id, changes) => api(`/team/${id}`, { method: 'PATCH', body: changes }),
+    resetPassword: (id) => api(`/team/${id}/reset-password`, { method: 'POST' }),
+};
+
+export const accountApi = {
+    updateProfile: (values) => api('/account/profile', { method: 'PATCH', body: values }),
+    changePassword: (values) => api('/account/password', { method: 'POST', body: values }),
+};

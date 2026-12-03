@@ -10,7 +10,7 @@ import { registerOwner, login, toSessionPayload } from './auth.service.js';
 
 const router = Router();
 
-const startSession = (res, row) => setSessionCookie(res, signSession(row.id));
+const startSession = (res, row) => setSessionCookie(res, signSession(row.id, row.session_version));
 
 router.post('/register', authLimiter, validateBody(registerSchema), asyncHandler(async (req, res) => {
     const row = await registerOwner(req.body);

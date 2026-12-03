@@ -35,8 +35,8 @@ export default function LoginPage() {
     const onSubmit = async (values) => {
         setServerError(null);
         try {
-            await authApi.login(values);
-            router.replace('/panel');
+            const session = await authApi.login(values);
+            router.replace(session?.user?.mustChangePassword ? '/cambiar-contrasena' : '/panel');
         } catch (err) {
             if (!applyServerFieldErrors(err, setError)) setServerError(err.message);
         }
