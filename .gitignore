@@ -32,3 +32,6 @@ npm-debug.log*
 
 .agents/
 .claude/
+
+# Archivos subidos en local (logos de comercios, FID-12)
+apps/backend/storage/

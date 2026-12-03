@@ -3,6 +3,7 @@ import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
 import { MERCHANT_STATUS, ROLES } from '@rebono/shared';
 import { createMerchant } from '#domains/merchants/merchants.repository.js';
+import { publicUrl } from '#services/storage/fileStorage.js';
 import {
     createUser,
     emailExists,
@@ -22,7 +23,13 @@ export function toSessionPayload(row) {
     return {
         user: { id: row.id, name: row.name, email: row.email, role: row.role },
         merchant: row.merchant_id
-            ? { id: row.merchant_id, name: row.merchant_name, slug: row.merchant_slug }
+            ? {
+                  id: row.merchant_id,
+                  name: row.merchant_name,
+                  slug: row.merchant_slug,
+                  logoUrl: publicUrl(row.merchant_logo_path),
+                  brandColor: row.merchant_brand_color,
+              }
             : null,
     };
 }

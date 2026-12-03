@@ -10,6 +10,7 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import errorHandler from '#shared/middlewares/errorHandler.js';
 import { assertSessionConfig } from '#config/session.js';
 import routes from '#routes/index.js';
+import { STORAGE_DIR } from '#services/storage/fileStorage.js';
 import authRoutes from '#domains/auth/auth.routes.js';
 
 // Sin JWT_SECRET no se arranca: las sesiones no serían seguras.
@@ -38,6 +39,13 @@ app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(helmet());
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
+
+// Logos subidos (FID-12). La web vive en otro origen, por eso cross-origin.
+app.use(
+    '/storage/logos',
+    helmet.crossOriginResourcePolicy({ policy: 'cross-origin' }),
+    express.static(`${STORAGE_DIR}/logos`, { maxAge: '7d', index: false })
+);
 
 // Salud: confirma que el proceso responde y que la base está conectada.
 app.get('/api/health', async (req, res) => {

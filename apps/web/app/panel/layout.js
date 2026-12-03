@@ -15,7 +15,7 @@ import { FullScreenLoader } from '@/components/full-screen-loader';
 // Layout de todo el panel: protege las rutas y pone la barra lateral (mockup 1a).
 export default function PanelLayout({ children }) {
     const router = useRouter();
-    const { status, session, error } = useSession();
+    const { status, session, error, refresh } = useSession();
     const [menuOpen, setMenuOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -48,7 +48,7 @@ export default function PanelLayout({ children }) {
     const sidebarProps = { session, onLogout: logout, loggingOut };
 
     return (
-        <SessionContext.Provider value={session}>
+        <SessionContext.Provider value={{ ...session, refreshSession: refresh }}>
             <div className="min-h-dvh md:flex">
                 <aside className="hidden w-[236px] shrink-0 md:block">
                     <div className="sticky top-0 h-dvh">

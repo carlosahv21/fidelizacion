@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 
-/** Sesión ya validada por el layout del panel: { user, merchant }. */
+/** Sesión ya validada por el layout del panel: { user, merchant, refreshSession }. */
 export const SessionContext = createContext(null);
 
 export function usePanelSession() {
@@ -12,6 +12,14 @@ export function usePanelSession() {
 }
 
 export const ROLE_LABELS = { owner: 'Dueño', staff: 'Empleado', superadmin: 'Superadmin' };
+
+/** Texto blanco o navy según qué contraste mejor con el color de fondo. */
+export function readableTextOn(hex = '#6A4CE0') {
+    const n = parseInt(hex.replace('#', ''), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.62 ? '#16173D' : '#FFFFFF';
+}
 
 /** "Café Central" → "CC", "Barbería" → "BA". */
 export function initialsOf(name = '') {

@@ -42,6 +42,7 @@ export function findCardForWallet(merchantId, id) {
         .select(
             'c.google_wallet_object_id',
             'm.name as merchant_name',
+            'm.logo_path as merchant_logo_path',
             'p.background_color',
             'p.text_color',
             'p.logo_url',
