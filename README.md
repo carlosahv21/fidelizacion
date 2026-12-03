@@ -1,4 +1,4 @@
-# Fidelización (nombre provisional)
+# Rebono
 
 SaaS multi-tenant de tarjetas de fidelización (sellos) en Google Wallet y Apple Wallet.
 Backlog en Jira: proyecto FID.
@@ -8,13 +8,13 @@ Backlog en Jira: proyecto FID.
 ```
 apps/backend     API Node + Express + Knex (PostgreSQL)
 apps/web         Next.js (esqueleto)
-packages/shared  Constantes compartidas (@fidelizacion/shared)
+packages/shared  Constantes compartidas (@rebono/shared)
 ```
 
 ## Puesta en marcha local
 
 1. `npm install` en la raíz.
-2. Crear la base local: `createdb fidelizacion`
+2. Crear la base local: `createdb rebono`
 3. Copiar `apps/backend/.env.example` a `apps/backend/.env` y completar los datos de la base.
 4. Copiar `apps/web/.env.example` a `apps/web/.env.local`.
 5. `npm run migrate`

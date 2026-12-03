@@ -2,7 +2,7 @@
 export default function Home() {
     return (
         <main style={{ padding: 32 }}>
-            <h1>Fidelización</h1>
+            <h1>Rebono</h1>
             <p>Proyecto en construcción.</p>
         </main>
     );

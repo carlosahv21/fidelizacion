@@ -9,7 +9,7 @@
 // (funciones propias con nombre que lo diga), nunca un scoped() sin merchantId.
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
-import { isUuid } from '@fidelizacion/shared';
+import { isUuid } from '@rebono/shared';
 
 /** Falla si se intenta consultar datos del comercio sin un merchantId válido. */
 export function requireMerchantId(merchantId) {
