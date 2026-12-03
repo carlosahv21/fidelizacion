@@ -1,6 +1,6 @@
 // Cliente mínimo de la API REST de Google Wallet (walletobjects v1) y firma
 // del enlace "Agregar a Google Wallet".
-import { GoogleAuth } from 'google-auth-library';
+import { JWT } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import { getGoogleWalletConfig } from '#config/googleWallet.js';
 
@@ -10,11 +10,14 @@ const SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
 let authClient = null;
 
-async function getAuthClient() {
+function getAuthClient() {
     if (!authClient) {
         const { credentials } = getGoogleWalletConfig();
-        const auth = new GoogleAuth({ credentials, scopes: [SCOPE] });
-        authClient = await auth.getClient();
+        authClient = new JWT({
+            email: credentials.client_email,
+            key: credentials.private_key,
+            scopes: [SCOPE],
+        });
     }
     return authClient;
 }
@@ -31,7 +34,7 @@ export class GoogleWalletApiError extends Error {
  * con el status HTTP de Google (409 = ya existe, 404 = no existe, etc.).
  */
 export async function walletRequest(method, resourcePath, data) {
-    const client = await getAuthClient();
+    const client = getAuthClient();
     try {
         const res = await client.request({ url: `${BASE_URL}${resourcePath}`, method, data });
         return res.data;
