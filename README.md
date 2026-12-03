@@ -1,4 +1,4 @@
-# Fidelización (nombre provisional)
+# Rebono
 
 SaaS multi-tenant de tarjetas de fidelización (sellos) en Google Wallet y Apple Wallet.
 Backlog en Jira: proyecto FID.
@@ -8,13 +8,13 @@ Backlog en Jira: proyecto FID.
 ```
 apps/backend     API Node + Express + Knex (PostgreSQL)
 apps/web         Next.js (esqueleto)
-packages/shared  Constantes compartidas (@fidelizacion/shared)
+packages/shared  Constantes compartidas (@rebono/shared)
 ```
 
 ## Puesta en marcha local
 
 1. `npm install` en la raíz.
-2. Crear la base local: `createdb fidelizacion`
+2. Crear la base local: `createdb rebono`
 3. Copiar `apps/backend/.env.example` a `apps/backend/.env` y completar los datos de la base.
 4. Copiar `apps/web/.env.example` a `apps/web/.env.local`.
 5. `npm run migrate`
@@ -42,3 +42,11 @@ packages/shared  Constantes compartidas (@fidelizacion/shared)
 | loyalty_programs | Plantilla de la tarjeta: sellos requeridos, premio, colores, logo |
 | cards | Tarjeta del cliente: sellos actuales, premios canjeados, ids de Wallet |
 | card_transactions | Historial: sello, redención, ajuste |
+
+## Google Wallet (FID-9)
+
+- Variables en `apps/backend/.env`: `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_CREDENTIALS_PATH`
+  (llave JSON de la cuenta de servicio, fuera del repo) y `WALLET_DEFAULT_LOGO_URL`.
+- `POST /api/cards/:id/google-wallet` → `{ saveUrl }` para agregar la tarjeta a Google Wallet.
+- `POST /api/cards/:id/stamps` con `{ "quantity": 1 }` → suma sellos y actualiza la tarjeta en el teléfono.
+- La cuenta de emisor está en modo demo: solo los usuarios de la consola de Google Pay & Wallet pueden guardar tarjetas.

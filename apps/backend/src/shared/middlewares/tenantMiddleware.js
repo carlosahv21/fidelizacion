@@ -7,7 +7,7 @@
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { findActiveMerchantById } from '#domains/merchants/merchants.repository.js';
-import { DEV_MERCHANT_HEADER, isUuid } from '@fidelizacion/shared';
+import { DEV_MERCHANT_HEADER, isUuid } from '@rebono/shared';
 
 export const isDevTenantHeaderEnabled = () =>
     process.env.NODE_ENV !== 'production' && process.env.DEV_TENANT_HEADER === 'true';

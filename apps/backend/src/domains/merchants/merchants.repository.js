@@ -1,6 +1,6 @@
 // merchants es la raíz del multi-tenant: no se filtra por merchant_id.
 import knex from '#config/knex.js';
-import { MERCHANT_STATUS } from '@fidelizacion/shared';
+import { MERCHANT_STATUS } from '@rebono/shared';
 
 export function findActiveMerchantById(id) {
     return knex('merchants')

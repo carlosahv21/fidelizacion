@@ -8,6 +8,7 @@
     "#config/*": "./src/config/*",
     "#domains/*": "./src/domains/*",
     "#routes/*": "./src/routes/*",
+    "#services/*": "./src/services/*",
     "#shared/*": "./src/shared/*",
     "#db/*": "./db/*",
     "#knexfile": "./knexfile.js"
@@ -20,11 +21,13 @@
     "seed:dev": "node scripts/seedDev.js"
   },
   "dependencies": {
-    "@fidelizacion/shared": "*",
+    "@rebono/shared": "*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.22.3",
+    "google-auth-library": "^11.3.4",
     "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.3",
     "knex": "^3.1.0",
     "morgan": "^1.12.1",
     "pg": "^8.20.0"

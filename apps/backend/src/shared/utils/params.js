@@ -1,5 +1,5 @@
 import AppError from './AppError.js';
-import { isUuid } from '@fidelizacion/shared';
+import { isUuid } from '@rebono/shared';
 
 /**
  * Valida un id de la URL. Un id inválido responde 404 (no 400) para no revelar

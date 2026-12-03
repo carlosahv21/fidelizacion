@@ -3,10 +3,25 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { listCards, findCardById } from './cards.repository.js';
+import { listCards, findCardById, addStamps } from './cards.repository.js';
+import { getGoogleSaveUrl, syncCardStamps } from '#services/googleWallet/googleWallet.service.js';
 
 const router = Router();
 const NOT_FOUND = 'Tarjeta no encontrada';
+const MAX_STAMPS_PER_REQUEST = 20;
+
+/** quantity opcional: entero entre 1 y 20 (1 por defecto). */
+function parseQuantity(value) {
+    if (value === undefined || value === null) return 1;
+    if (!Number.isInteger(value) || value < 1 || value > MAX_STAMPS_PER_REQUEST) {
+        throw new AppError(
+            `quantity debe ser un número entero entre 1 y ${MAX_STAMPS_PER_REQUEST}`,
+            400,
+            'INVALID_QUANTITY'
+        );
+    }
+    return value;
+}
 
 router.get('/', asyncHandler(async (req, res) => {
     const cards = await listCards(req.merchantId);
@@ -18,6 +33,25 @@ router.get('/:id', asyncHandler(async (req, res) => {
     const card = await findCardById(req.merchantId, id);
     if (!card) throw new AppError(NOT_FOUND, 404, 'NOT_FOUND');
     ApiResponse.success(res, 200, 'Tarjeta', card);
+}));
+
+// FID-9: emite la tarjeta en Google Wallet y devuelve el enlace "Agregar a Google Wallet".
+router.post('/:id/google-wallet', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const saveUrl = await getGoogleSaveUrl(req.merchantId, id);
+    ApiResponse.success(res, 200, 'Enlace para agregar a Google Wallet', { saveUrl });
+}));
+
+// FID-9 (mínimo): suma sellos y actualiza la tarjeta en Google.
+// FID-22 le agrega escáner, permisos y reglas; FID-23 la redención.
+router.post('/:id/stamps', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const quantity = parseQuantity(req.body?.quantity);
+
+    const { googleObjectId, ...result } = await addStamps(req.merchantId, id, quantity);
+    const googleSync = await syncCardStamps({ googleObjectId, ...result });
+
+    ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync });
 }));
 
 export default router;

@@ -1,5 +1,5 @@
 export const metadata = {
-    title: 'Fidelización',
+    title: 'Rebono',
     description: 'Tarjetas de fidelización digitales en Google Wallet y Apple Wallet',
 };
 
