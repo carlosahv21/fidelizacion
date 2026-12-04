@@ -46,7 +46,34 @@ function customersWithCard(merchantId) {
         );
 }
 
-/** Lista para el panel, los más recientes primero. El tope evita respuestas enormes (FID-28 pagina). */
-export function listCustomersWithCard(merchantId, limit = 500) {
-    return customersWithCard(merchantId).orderBy('cu.created_at', 'desc').limit(limit);
+// Búsqueda sin tildes ni mayúsculas (no requiere la extensión unaccent).
+const ACCENTS_FROM = 'áéíóúüñÁÉÍÓÚÜÑ';
+const ACCENTS_TO = 'aeiouunAEIOUUN';
+const plain = (text) =>
+    text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Filtro por nombre (sin tildes) o por dígitos del celular (desde 3 dígitos). */
+function applySearch(query, q) {
+    const term = plain(q || '');
+    if (!term) return query;
+    const digits = term.replace(/\D/g, '');
+    return query.where(function search() {
+        this.whereRaw('lower(translate(cu.name, ?, ?)) LIKE ?', [ACCENTS_FROM, ACCENTS_TO, `%${term.replace(/[%_\\]/g, '')}%`]);
+        if (digits.length >= 3) this.orWhere('cu.phone', 'like', `%${digits}%`);
+    });
+}
+
+/**
+ * Página de clientes para el panel, los más recientes primero.
+ * @returns {Promise<{ rows: object[], total: number }>}
+ */
+export async function listCustomersPage(merchantId, { q, page, pageSize }) {
+    const rows = await applySearch(customersWithCard(merchantId), q)
+        .orderBy('cu.created_at', 'desc')
+        .orderBy('cu.id')
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+    const countRow = await applySearch(scoped('customers as cu', merchantId), q).count('* as total').first();
+    return { rows, total: Number(countRow?.total ?? 0) };
 }

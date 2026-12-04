@@ -3,7 +3,7 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { findCustomerById, listCustomersWithCard } from './customers.repository.js';
+import { findCustomerById, listCustomersPage } from './customers.repository.js';
 
 const router = Router();
 const NOT_FOUND = 'Cliente no encontrado';
@@ -28,10 +28,28 @@ const toCustomerPayload = (row) => ({
         : null,
 });
 
-// FID-19: lista con su tarjeta, para buscar y reenviar la tarjeta (dueño y empleado).
+const PAGE_SIZE_MAX = 50;
+
+/** Entero positivo de la query string, con valor por defecto y tope. */
+const intParam = (value, fallback, max = Infinity) => {
+    const n = Number.parseInt(value, 10);
+    return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+
+// FID-19: lista paginada con búsqueda (nombre o celular), para reenviar la tarjeta.
+// ?q=&page=1&pageSize=20 — dueño y empleado.
 router.get('/', asyncHandler(async (req, res) => {
-    const rows = await listCustomersWithCard(req.merchantId);
-    ApiResponse.success(res, 200, 'Clientes del comercio', rows.map(toCustomerPayload));
+    const page = intParam(req.query.page, 1);
+    const pageSize = intParam(req.query.pageSize, 20, PAGE_SIZE_MAX);
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '';
+
+    const { rows, total } = await listCustomersPage(req.merchantId, { q, page, pageSize });
+    ApiResponse.success(res, 200, 'Clientes del comercio', {
+        items: rows.map(toCustomerPayload),
+        total,
+        page,
+        pageSize,
+    });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

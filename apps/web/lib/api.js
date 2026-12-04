@@ -109,7 +109,8 @@ export const publicApi = {
 
 // Clientes y envío de la tarjeta (FID-19).
 export const customersApi = {
-    list: () => api('/customers'),
+    list: ({ q = '', page = 1, pageSize = 20 } = {}) =>
+        api(`/customers?${new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })}`),
 };
 
 export const cardsApi = {
