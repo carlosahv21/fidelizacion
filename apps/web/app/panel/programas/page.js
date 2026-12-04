@@ -475,8 +475,14 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                 </div>
             </div>
 
-            <div className="flex justify-end">
-                <Button type="submit" size="lg" disabled={isSubmitting || (program && !isDirty)} className="w-full sm:w-auto">
+            {/* Barra fija abajo: el botón de guardar siempre a la vista, aunque el formulario sea largo. */}
+            <div className="sticky bottom-0 z-20 -mx-4 -mb-6 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur md:-mx-[30px] md:-mb-[26px] md:px-[30px]">
+                {program && (
+                    <span className="mr-auto text-sm text-muted-foreground" aria-live="polite">
+                        {isDirty ? 'Tienes cambios sin guardar' : 'Todo guardado'}
+                    </span>
+                )}
+                <Button type="submit" size="lg" disabled={isSubmitting || (program && !isDirty)} className={cn(!program && 'w-full sm:w-auto')}>
                     {isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
                     {program ? 'Guardar cambios' : 'Crear programa'}
                 </Button>
