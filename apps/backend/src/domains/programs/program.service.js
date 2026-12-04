@@ -2,6 +2,7 @@ import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
 import { syncProgramToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
+import { ensureRegistrationLink } from '#domains/registration/registration.service.js';
 import {
     findActiveProgram,
     completeCardsReachingGoal,
@@ -46,6 +47,8 @@ export async function createProgram(merchantId, data) {
         if (err.code === '23505') throw new AppError('Tu comercio ya tiene un programa activo', 409, 'PROGRAM_EXISTS');
         throw err;
     }
+    // FID-17: el programa nace con su enlace de registro (el del QR).
+    await ensureRegistrationLink(merchantId, id);
     return toProgramPayload(await findProgram(merchantId, id));
 }
 

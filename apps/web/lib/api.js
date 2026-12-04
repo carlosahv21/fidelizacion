@@ -31,6 +31,31 @@ export async function api(path, { method = 'GET', body } = {}) {
     return json?.data ?? null;
 }
 
+/** Descarga un archivo del API (con la sesión) y lo guarda con `filename`. */
+export async function apiDownload(path, filename) {
+    const blob = await apiBlob(path);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Pide un archivo (imagen, PDF) al API con la sesión y lo devuelve como Blob. */
+export async function apiBlob(path) {
+    let res;
+    try {
+        res = await fetch(`${API_URL}${path}`, { credentials: 'include' });
+    } catch {
+        throw new ApiError(0, { message: 'No se pudo conectar con el servidor. Revisa tu conexión.' });
+    }
+    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
+    return res.blob();
+}
+
 export const authApi = {
     me: () => api('/auth/me'),
     login: (values) => api('/auth/login', { method: 'POST', body: values }),
@@ -65,4 +90,18 @@ export const programsApi = {
     getActive: () => api('/programs/active'),
     create: (values) => api('/programs', { method: 'POST', body: values }),
     update: (id, values) => api(`/programs/${id}`, { method: 'PUT', body: values }),
+};
+
+// Enlace de registro, QR y afiche (FID-17).
+export const registrationApi = {
+    getLink: (programId) => api(`/programs/${programId}/registration-link`),
+    regenerate: (programId) => api(`/programs/${programId}/registration-link/regenerate`, { method: 'POST' }),
+    qrBlob: (programId) => apiBlob(`/programs/${programId}/registration-link/qr.png`),
+    downloadQr: (programId, filename) => apiDownload(`/programs/${programId}/registration-link/qr.png`, filename),
+    downloadPoster: (programId, filename) => apiDownload(`/programs/${programId}/registration-link/poster.pdf`, filename),
+};
+
+// Páginas públicas sin sesión (FID-17/18).
+export const publicApi = {
+    getRegistration: (code) => api(`/public/r/${encodeURIComponent(code)}`),
 };
