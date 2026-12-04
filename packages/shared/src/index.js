@@ -24,6 +24,7 @@ export const TRANSACTION_TYPES = Object.freeze({
     STAMP: 'stamp',
     REDEMPTION: 'redemption',
     ADJUSTMENT: 'adjustment',
+    EXPIRATION: 'expiration', // FID-15: premio vencido sin reclamar; la tarjeta vuelve a 0
 });
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -61,4 +62,19 @@ export {
     findStampIcon,
     programSchema,
     buildStampBannerSvg,
+    APP_TIMEZONE,
+    STAMP_MODES,
+    STAMP_MODE_OPTIONS,
+    DAILY_STAMPS_MIN,
+    DAILY_STAMPS_MAX,
+    DEFAULT_DAILY_STAMPS_PURCHASE,
+    REWARD_EXPIRY_MIN,
+    REWARD_EXPIRY_MAX,
+    DEFAULT_REWARD_EXPIRY_DAYS,
+    CONDITIONS_MAX,
+    REWARD_REMINDER_DAYS,
+    defaultRulesFor,
+    formatShortDate,
+    stampsLabel,
+    describeProgramRules,
 } from './programs.js';

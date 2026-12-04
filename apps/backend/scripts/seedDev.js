@@ -23,7 +23,7 @@ const MERCHANTS = [
         name: 'Cafetería Demo A',
         owner: { name: 'Dueña Cafetería', email: 'dueno.a@demo.local' },
         staff: { name: 'Empleado Cafetería', email: 'empleado.a@demo.local' },
-        program: { name: 'Café gratis', stamps_required: 10, reward_description: 'Un café americano gratis', background_color: '#4B2E1E' },
+        program: { name: 'Café gratis', stamps_required: 10, reward_description: 'Un café americano gratis', background_color: '#4B2E1E', template: 'cafeteria', stamp_icon: 'taza', stamp_mode: 'purchase', max_stamps_per_day: 5, reward_expiry_days: 30 },
         customers: [
             { name: 'Ana Pérez', phone: SHARED_PHONE, birth_date: '1990-05-14', stamps: 3 },
             { name: 'Luis Gómez', phone: '3001111111', birth_date: null, stamps: 7 },
@@ -34,7 +34,7 @@ const MERCHANTS = [
         name: 'Barbería Demo B',
         owner: { name: 'Dueño Barbería', email: 'dueno.b@demo.local' },
         staff: { name: 'Empleado Barbería', email: 'empleado.b@demo.local' },
-        program: { name: 'Corte gratis', stamps_required: 6, reward_description: 'Un corte de cabello gratis', background_color: '#1C2833' },
+        program: { name: 'Corte gratis', stamps_required: 6, reward_description: 'Un corte de cabello gratis', background_color: '#1C2833', template: 'barberia', stamp_icon: 'tijera', stamp_mode: 'visit', max_stamps_per_day: 1, reward_expiry_days: 30 },
         customers: [
             { name: 'Ana Pérez', phone: SHARED_PHONE, birth_date: null, stamps: 1 },
             { name: 'Carlos Ruiz', phone: '3002222222', birth_date: '1985-11-02', stamps: 4 },
@@ -73,6 +73,8 @@ async function seedMerchant(trx, def) {
             quantity: c.stamps,
             user_id: owner.id,
             note: 'Datos de prueba (seed:dev)',
+            // Ayer: así no cuentan para el límite diario de hoy (FID-15).
+            created_at: trx.raw("now() - interval '1 day'"),
         });
     }
 

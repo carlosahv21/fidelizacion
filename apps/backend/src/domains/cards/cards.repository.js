@@ -1,7 +1,7 @@
 import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import AppError from '#shared/utils/AppError.js';
-import { CARD_STATUS, TRANSACTION_TYPES } from '@rebono/shared';
+import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_TYPES, stampsLabel } from '@rebono/shared';
 
 // La tarjeta se filtra por comercio y los joins se atan además por merchant_id;
 // las FKs compuestas ya garantizan que cliente y programa son del mismo comercio.
@@ -18,6 +18,9 @@ const baseQuery = (merchantId) =>
             'c.current_stamps',
             'c.rewards_redeemed',
             'c.status',
+            'c.completed_at',
+            'c.reward_expires_at',
+            'c.cycle',
             'c.created_at',
             'cu.id as customer_id',
             'cu.name as customer_name',
@@ -49,7 +52,11 @@ export function findCardForWallet(merchantId, id) {
             'p.google_wallet_class_id',
             'p.template',
             'p.stamp_icon',
-            'p.design_version'
+            'p.design_version',
+            'p.stamp_mode',
+            'p.max_stamps_per_day',
+            'p.reward_expiry_days',
+            'p.conditions'
         )
         .where('c.id', id)
         .first();
@@ -61,11 +68,26 @@ export function setCardGoogleObjectId(merchantId, cardId, objectId) {
         .update({ google_wallet_object_id: objectId, updated_at: knex.fn.now() });
 }
 
+/** Sellos que recibió la tarjeta hoy (día calendario en hora de Colombia). */
+async function stampsGivenToday(cardId, trx) {
+    const row = await trx('card_transactions')
+        .where({ card_id: cardId, type: TRANSACTION_TYPES.STAMP })
+        .where('created_at', '>=', trx.raw("date_trunc('day', now() AT TIME ZONE ?) AT TIME ZONE ?", [APP_TIMEZONE, APP_TIMEZONE]))
+        .sum('quantity as total')
+        .first();
+    return Number(row?.total ?? 0);
+}
+
 /**
  * Suma sellos a una tarjeta y registra el movimiento, en una transacción.
  * La fila de la tarjeta se bloquea (FOR UPDATE) para que dos sellos
- * simultáneos no pisen el conteo. Nunca pasa del total del programa: si se
- * piden más de los que faltan, suma solo los que faltan.
+ * simultáneos no pisen el conteo ni el límite diario. Nunca pasa del total del
+ * programa: si se piden más de los que faltan, suma solo los que faltan.
+ *
+ * Reglas del programa (FID-15):
+ *   - por visita: 1 sello por petición y 1 al día (400 ONE_STAMP_PER_VISIT).
+ *   - límite diario: 409 DAILY_LIMIT_REACHED si ya no puede recibir los pedidos.
+ *   - al completar: completed_at y, si hay plazo, reward_expires_at.
  *
  * Errores: 404 si la tarjeta no es del comercio, 409 si está bloqueada o completa.
  * @param {string|null} userId - Quién selló. null mientras no hay login (FID-11).
@@ -85,19 +107,51 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
 
         const program = await scoped('loyalty_programs', merchantId, trx)
             .where({ id: card.program_id })
-            .first('stamps_required', 'design_version');
+            .first('stamps_required', 'design_version', 'stamp_mode', 'max_stamps_per_day', 'reward_expiry_days');
 
         const missing = program.stamps_required - card.current_stamps;
         if (missing <= 0) {
             throw new AppError('La tarjeta ya está completa: falta redimir el premio', 409, 'CARD_FULL');
         }
 
-        const added = Math.min(quantity, missing);
-        const currentStamps = card.current_stamps + added;
+        if (program.stamp_mode === STAMP_MODES.VISIT && quantity > 1) {
+            throw new AppError('Este programa da 1 sello por visita', 400, 'ONE_STAMP_PER_VISIT');
+        }
 
-        await scoped('cards', merchantId, trx)
+        const dailyMax = program.stamp_mode === STAMP_MODES.VISIT ? 1 : program.max_stamps_per_day;
+        const today = await stampsGivenToday(cardId, trx);
+        const leftToday = dailyMax - today;
+        if (leftToday <= 0) {
+            throw new AppError(`Este cliente ya recibió ${stampsLabel(today)} hoy`, 409, 'DAILY_LIMIT_REACHED');
+        }
+
+        const added = Math.min(quantity, missing);
+        if (added > leftToday) {
+            throw new AppError(
+                `Este cliente ya recibió ${stampsLabel(today)} hoy: solo puede recibir ${stampsLabel(leftToday)} más`,
+                409,
+                'DAILY_LIMIT_REACHED'
+            );
+        }
+
+        const currentStamps = card.current_stamps + added;
+        const completed = currentStamps === program.stamps_required;
+
+        const [updated] = await scoped('cards', merchantId, trx)
             .where({ id: cardId })
-            .update({ current_stamps: currentStamps, updated_at: knex.fn.now() });
+            .update({
+                current_stamps: currentStamps,
+                ...(completed
+                    ? {
+                          completed_at: trx.fn.now(),
+                          reward_expires_at: program.reward_expiry_days
+                              ? trx.raw('now() + make_interval(days => ?)', [program.reward_expiry_days])
+                              : null,
+                      }
+                    : {}),
+                updated_at: trx.fn.now(),
+            })
+            .returning(['reward_expires_at']);
 
         await trx('card_transactions').insert({
             merchant_id: merchantId,
@@ -112,10 +166,86 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
             added,
             currentStamps,
             stampsRequired: program.stamps_required,
-            completed: currentStamps === program.stamps_required,
-            googleObjectId: card.google_wallet_object_id,
-            programId: card.program_id,
-            designVersion: program.design_version,
+            completed,
+            rewardExpiresAt: updated.reward_expires_at,
+            stampsToday: today + added,
+            dailyMax,
         };
+    });
+}
+
+// ── Vencimiento de premios (FID-15) ───────────────────────────────────
+// El proceso programado recorre TODOS los comercios: estas dos funciones lo
+// dicen en el nombre y solo devuelven ids; cada cambio se hace después con
+// funciones acotadas por comercio.
+
+/** Tarjetas de cualquier comercio con el premio vencido sin reclamar. */
+export function listExpiredRewardsAllMerchants(limit = 500) {
+    return knex('cards')
+        .whereNotNull('reward_expires_at')
+        .where('reward_expires_at', '<=', knex.fn.now())
+        .orderBy('reward_expires_at')
+        .limit(limit)
+        .select('id', 'merchant_id');
+}
+
+/**
+ * Tarjetas de cualquier comercio cuyo premio vence en los próximos `days` días,
+ * que llevan al menos un día completas y aún no recibieron el recordatorio.
+ */
+export function listRewardsToRemindAllMerchants(days, limit = 500) {
+    return knex('cards as c')
+        .whereNotNull('c.google_wallet_object_id')
+        .whereNotNull('c.reward_expires_at')
+        .where('c.reward_expires_at', '>', knex.fn.now())
+        .where('c.reward_expires_at', '<=', knex.raw('now() + make_interval(days => ?)', [days]))
+        .where('c.completed_at', '<=', knex.raw("now() - interval '1 day'"))
+        .whereNotExists(function sent() {
+            this.select(knex.raw('1'))
+                .from('wallet_notifications as n')
+                .whereRaw('n.card_id = c.id')
+                .whereRaw('n.cycle = c.cycle')
+                .where('n.kind', 'reward_expiring');
+        })
+        .limit(limit)
+        .select('c.id', 'c.merchant_id');
+}
+
+/**
+ * Vence el premio: la tarjeta vuelve a 0, empieza otra vuelta y queda el
+ * movimiento 'expiration' con los sellos perdidos. Devuelve false si ya no
+ * correspondía (alguien la canjeó o la cambió mientras tanto).
+ */
+export function expireReward(merchantId, cardId) {
+    return knex.transaction(async (trx) => {
+        const card = await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .whereNotNull('reward_expires_at')
+            .where('reward_expires_at', '<=', trx.fn.now())
+            .forUpdate()
+            .first('id', 'current_stamps');
+        if (!card) return false;
+
+        await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .update({
+                current_stamps: 0,
+                completed_at: null,
+                reward_expires_at: null,
+                cycle: trx.raw('cycle + 1'),
+                updated_at: trx.fn.now(),
+            });
+
+        if (card.current_stamps > 0) {
+            await trx('card_transactions').insert({
+                merchant_id: merchantId,
+                card_id: cardId,
+                type: TRANSACTION_TYPES.EXPIRATION,
+                quantity: card.current_stamps,
+                user_id: null,
+                note: 'Premio vencido sin reclamar',
+            });
+        }
+        return true;
     });
 }

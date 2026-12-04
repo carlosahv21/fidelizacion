@@ -17,7 +17,7 @@ function SampleQr() {
     );
 }
 
-/** Vista previa en vivo de la tarjeta, estilo Wallet (FID-14). La exacta de Google/Apple es FID-16. */
+/** Vista previa en vivo de la tarjeta, estilo Wallet (FID-14). El detalle del pase es CardDetailsPreview (FID-15). */
 export function CardPreview({ merchant, values, filled }) {
     const bg = /^#[0-9A-Fa-f]{6}$/.test(values.backgroundColor || '') ? values.backgroundColor : '#6A4CE0';
     const fg = readableTextOn(bg);
@@ -44,7 +44,7 @@ export function CardPreview({ merchant, values, filled }) {
                 <div>
                     <div className="opacity-75">Sellos</div>
                     <div className="text-base font-bold">
-                        {shown} de {required || '—'}
+                        {required > 0 && shown >= required ? '¡Premio listo!' : `${shown} de ${required || '—'}`}
                     </div>
                 </div>
                 <div>

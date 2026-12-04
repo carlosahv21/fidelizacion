@@ -14,6 +14,7 @@ import { STORAGE_DIR } from '#services/storage/fileStorage.js';
 import authRoutes from '#domains/auth/auth.routes.js';
 import accountRoutes from '#domains/account/account.routes.js';
 import publicRoutes from '#domains/public/public.routes.js';
+import { startRewardJobs } from '#services/rewards/rewardJobs.js';
 
 // Sin JWT_SECRET no se arranca: las sesiones no serían seguras.
 try {
@@ -74,4 +75,5 @@ app.use(errorHandler);
 app.listen(PORT, () => {
     console.log(`🚀 API en http://localhost:${PORT}`);
     console.log(`Entorno: ${process.env.NODE_ENV || 'development'}`);
+    startRewardJobs();
 });

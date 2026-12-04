@@ -6,11 +6,21 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Check, Loader2, Minus, Plus, Sparkles } from 'lucide-react';
 import {
     BRAND_COLOR_PRESETS,
+    CONDITIONS_MAX,
+    DAILY_STAMPS_MAX,
+    DAILY_STAMPS_MIN,
+    DEFAULT_DAILY_STAMPS_PURCHASE,
+    DEFAULT_REWARD_EXPIRY_DAYS,
     PROGRAM_TEMPLATES,
+    REWARD_EXPIRY_MAX,
+    REWARD_EXPIRY_MIN,
     ROLES,
     STAMPS_MAX,
     STAMPS_MIN,
     STAMP_ICONS,
+    STAMP_MODES,
+    STAMP_MODE_OPTIONS,
+    defaultRulesFor,
     findTemplate,
     programSchema,
     suggestTemplate,
@@ -19,6 +29,7 @@ import { merchantApi, programsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { readableTextOn, usePanelSession } from '@/lib/session-context';
 import { FormField, applyServerFieldErrors } from '@/components/auth/form-field';
+import { CardDetailsPreview } from '@/components/program/card-details-preview';
 import { CardPreview } from '@/components/program/card-preview';
 import { StampBanner } from '@/components/program/stamp-banner';
 import { Alert } from '@/components/ui/alert';
@@ -26,6 +37,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 
 const toFormValues = (p) => ({
     name: p.name,
@@ -34,6 +47,10 @@ const toFormValues = (p) => ({
     template: p.template,
     backgroundColor: p.backgroundColor,
     stampIcon: p.stampIcon,
+    stampMode: p.stampMode,
+    maxStampsPerDay: p.maxStampsPerDay,
+    rewardExpiryDays: p.rewardExpiryDays ?? null,
+    conditions: p.conditions ?? '',
 });
 
 const fromTemplate = (tpl, brandColor) => ({
@@ -43,6 +60,9 @@ const fromTemplate = (tpl, brandColor) => ({
     template: tpl.id,
     backgroundColor: (brandColor || tpl.backgroundColor).toUpperCase(),
     stampIcon: tpl.stampIcon,
+    ...defaultRulesFor(tpl.stampMode),
+    rewardExpiryDays: DEFAULT_REWARD_EXPIRY_DAYS,
+    conditions: '',
 });
 
 function TemplateChooser({ suggestedId, onChoose }) {
@@ -52,7 +72,7 @@ function TemplateChooser({ suggestedId, onChoose }) {
             <div>
                 <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Crea tu programa</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                    Elige una plantilla para empezar. Después puedes cambiar el nombre, los sellos, el premio y los colores.
+                    Elige una plantilla para empezar. Después puedes cambiar el nombre, los sellos, el premio, las reglas y los colores.
                 </p>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -101,6 +121,145 @@ function IconPath({ path, className }) {
     );
 }
 
+/** Botones − número + para enteros con límites. */
+function Stepper({ id, value, min, max, onChange, register, label }) {
+    return (
+        <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="icon" aria-label={`Menos ${label}`} onClick={() => onChange(value - 1)} disabled={value <= min}>
+                <Minus aria-hidden />
+            </Button>
+            <Input id={id} type="number" inputMode="numeric" min={min} max={max} className="w-20 text-center" {...register(id, { valueAsNumber: true })} />
+            <Button type="button" variant="outline" size="icon" aria-label={`Más ${label}`} onClick={() => onChange(value + 1)} disabled={value >= max}>
+                <Plus aria-hidden />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+                Entre {min} y {max}
+            </span>
+        </div>
+    );
+}
+
+/** Reglas de fidelización (FID-15): cómo se gana cada sello y cuándo vence el premio. */
+function RulesCard({ values, register, setValue, errors }) {
+    const required = Number(values.stampsRequired) || STAMPS_MIN;
+    // El máximo diario nunca pasa de los sellos que pide el premio.
+    const perDayMax = Math.min(DAILY_STAMPS_MAX, required);
+    const isPurchase = values.stampMode === STAMP_MODES.PURCHASE;
+    const perDay = Number(values.maxStampsPerDay) || DAILY_STAMPS_MIN;
+    const hasExpiry = values.rewardExpiryDays !== null && values.rewardExpiryDays !== undefined;
+    const conditionsLength = (values.conditions || '').length;
+
+    const setMode = (mode) => {
+        setValue('stampMode', mode, { shouldDirty: true });
+        const { maxStampsPerDay } = defaultRulesFor(mode);
+        if (mode === STAMP_MODES.VISIT || perDay <= 1) {
+            setValue('maxStampsPerDay', Math.min(maxStampsPerDay, required), { shouldDirty: true, shouldValidate: true });
+        }
+    };
+    const setPerDay = (n) =>
+        setValue('maxStampsPerDay', Math.min(perDayMax, Math.max(DAILY_STAMPS_MIN, n)), { shouldDirty: true, shouldValidate: true });
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Reglas</CardTitle>
+                <CardDescription>Cómo gana sellos el cliente y cuánto tiempo tiene para reclamar el premio.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5">
+                <div className="grid gap-2">
+                    <Label>Cómo se dan los sellos</Label>
+                    <div role="radiogroup" className="grid gap-2 sm:grid-cols-2">
+                        {STAMP_MODE_OPTIONS.map((option) => {
+                            const selected = values.stampMode === option.id;
+                            return (
+                                <button
+                                    key={option.id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selected}
+                                    onClick={() => setMode(option.id)}
+                                    className={cn(
+                                        'rounded-xl border px-3.5 py-3 text-left transition',
+                                        selected ? 'border-navy bg-navy text-white' : 'bg-card hover:bg-muted'
+                                    )}
+                                >
+                                    <div className="font-semibold">{option.label}</div>
+                                    <div className={cn('mt-0.5 text-xs', selected ? 'text-white/75' : 'text-muted-foreground')}>{option.description}</div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {isPurchase ? (
+                    <div className="grid gap-2">
+                        <Label htmlFor="maxStampsPerDay">Máximo de sellos por día</Label>
+                        <Stepper id="maxStampsPerDay" label="sellos por día" value={perDay} min={DAILY_STAMPS_MIN} max={perDayMax} onChange={setPerDay} register={register} />
+                        <p className="text-xs text-muted-foreground">Por cliente. Evita que se den sellos de más por error.</p>
+                        {errors.maxStampsPerDay && <p className="text-sm text-destructive">{errors.maxStampsPerDay.message}</p>}
+                    </div>
+                ) : (
+                    <p className="text-xs text-muted-foreground">Por visita, cada cliente recibe como máximo 1 sello al día.</p>
+                )}
+
+                <div className="grid gap-2">
+                    <div className="flex items-center justify-between gap-3">
+                        <Label htmlFor="expiry-switch">El premio tiene plazo para reclamarse</Label>
+                        <Switch
+                            id="expiry-switch"
+                            checked={hasExpiry}
+                            onCheckedChange={(on) =>
+                                setValue('rewardExpiryDays', on ? DEFAULT_REWARD_EXPIRY_DAYS : null, { shouldDirty: true, shouldValidate: true })
+                            }
+                        />
+                    </div>
+                    {hasExpiry ? (
+                        <>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    id="rewardExpiryDays"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={REWARD_EXPIRY_MIN}
+                                    max={REWARD_EXPIRY_MAX}
+                                    aria-label="Días para reclamar el premio"
+                                    className="w-24 text-center"
+                                    {...register('rewardExpiryDays', { valueAsNumber: true })}
+                                />
+                                <span className="text-sm">días después de completar la tarjeta</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Le avisamos al cliente cuando completa la tarjeta y unos días antes de que venza. Si no lo reclama, los sellos vuelven a 0.
+                            </p>
+                        </>
+                    ) : (
+                        <p className="text-xs text-muted-foreground">El premio no vence: el cliente lo reclama cuando quiera.</p>
+                    )}
+                    {errors.rewardExpiryDays && <p className="text-sm text-destructive">{errors.rewardExpiryDays.message}</p>}
+                </div>
+
+                <div className="grid gap-2">
+                    <Label htmlFor="conditions" className="justify-between">
+                        Condiciones (opcional)
+                        <span className={cn('text-xs font-normal', conditionsLength > CONDITIONS_MAX ? 'text-destructive' : 'text-muted-foreground')}>
+                            {conditionsLength}/{CONDITIONS_MAX}
+                        </span>
+                    </Label>
+                    <Textarea
+                        id="conditions"
+                        rows={3}
+                        placeholder="Ej: Válido en compras desde $10.000. No acumulable con otras promociones."
+                        aria-invalid={Boolean(errors.conditions)}
+                        {...register('conditions')}
+                    />
+                    <p className="text-xs text-muted-foreground">El cliente las ve en el detalle de su tarjeta. Tu equipo las aplica al dar el sello.</p>
+                    {errors.conditions && <p className="text-sm text-destructive">{errors.conditions.message}</p>}
+                </div>
+            </CardContent>
+        </Card>
+    );
+}
+
 function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onCancel }) {
     const [notice, setNotice] = useState(null);
     const [filled, setFilled] = useState(Math.min(3, initialValues.stampsRequired));
@@ -123,6 +282,9 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
         const next = Math.min(STAMPS_MAX, Math.max(STAMPS_MIN, n));
         setValue('stampsRequired', next, { shouldDirty: true, shouldValidate: true });
         setFilled((f) => Math.min(f, next));
+        if (Number(values.maxStampsPerDay) > next) {
+            setValue('maxStampsPerDay', next, { shouldDirty: true, shouldValidate: true });
+        }
     };
 
     const onSubmit = async (data) => {
@@ -144,7 +306,7 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                 setNotice({ type: 'success', text: 'Programa creado.' });
             }
         } catch (err) {
-            if (err.code === 'STAMPS_BELOW_CUSTOMERS') setError('stampsRequired', { type: 'server', message: err.message });
+            if (err.code === 'STAMPS_BELOW_CUSTOMERS' || err.code === 'REWARDS_PENDING') setError('stampsRequired', { type: 'server', message: err.message });
             else if (!applyServerFieldErrors(err, setError)) setNotice({ type: 'error', text: err.message });
         }
     };
@@ -208,6 +370,8 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                         </CardContent>
                     </Card>
 
+                    <RulesCard values={values} register={register} setValue={setValue} errors={errors} />
+
                     <Card>
                         <CardHeader>
                             <CardTitle>Diseño</CardTitle>
@@ -224,6 +388,10 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                                             onClick={() => {
                                                 setValue('template', t.id, { shouldDirty: true });
                                                 setValue('stampIcon', t.stampIcon, { shouldDirty: true });
+                                                // Cada plantilla sugiere cómo se dan los sellos (FID-15).
+                                                const rules = defaultRulesFor(t.stampMode);
+                                                setValue('stampMode', rules.stampMode, { shouldDirty: true });
+                                                setValue('maxStampsPerDay', Math.min(rules.maxStampsPerDay, required), { shouldDirty: true, shouldValidate: true });
                                             }}
                                             className={cn(
                                                 'rounded-full border px-3 py-1.5 text-sm font-medium transition',
@@ -303,11 +471,18 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                         </Label>
                         <input id="simulate" type="range" min={0} max={required} value={Math.min(filled, required)} onChange={(e) => setFilled(Number(e.target.value))} className="accent-[#6A4CE0]" />
                     </div>
+                    <CardDetailsPreview values={values} filled={Math.min(filled, required)} />
                 </div>
             </div>
 
-            <div className="flex justify-end">
-                <Button type="submit" size="lg" disabled={isSubmitting || (program && !isDirty)} className="w-full sm:w-auto">
+            {/* Barra fija abajo: el botón de guardar siempre a la vista, aunque el formulario sea largo. */}
+            <div className="sticky bottom-0 z-20 -mx-4 -mb-6 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur md:-mx-[30px] md:-mb-[26px] md:px-[30px]">
+                {program && (
+                    <span className="mr-auto text-sm text-muted-foreground" aria-live="polite">
+                        {isDirty ? 'Tienes cambios sin guardar' : 'Todo guardado'}
+                    </span>
+                )}
+                <Button type="submit" size="lg" disabled={isSubmitting || (program && !isDirty)} className={cn(!program && 'w-full sm:w-auto')}>
                     {isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
                     {program ? 'Guardar cambios' : 'Crear programa'}
                 </Button>
@@ -325,14 +500,17 @@ function ReadOnlyProgram({ merchant, program }) {
                 <p className="mt-1.5 text-sm text-muted-foreground">Solo el dueño puede modificarlo.</p>
             </div>
             <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{program.name}</CardTitle>
-                        <CardDescription>
-                            {program.stampsRequired} sellos · Premio: {program.rewardDescription}
-                        </CardDescription>
-                    </CardHeader>
-                </Card>
+                <div className="grid gap-3.5">
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{program.name}</CardTitle>
+                            <CardDescription>
+                                {program.stampsRequired} sellos · Premio: {program.rewardDescription}
+                            </CardDescription>
+                        </CardHeader>
+                    </Card>
+                    <CardDetailsPreview values={program} filled={filled} />
+                </div>
                 <div className="grid gap-3">
                     <CardPreview merchant={merchant} values={program} filled={filled} />
                     <input aria-label="Simular sellos" type="range" min={0} max={program.stampsRequired} value={filled} onChange={(e) => setFilled(Number(e.target.value))} className="mx-auto w-full max-w-[360px] accent-[#6A4CE0]" />
