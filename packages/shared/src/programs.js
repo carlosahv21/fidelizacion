@@ -1,0 +1,170 @@
+// Programas de fidelización (FID-14): plantillas, íconos de sello, validación y
+// el banner con los sellos dibujados. La web usa el SVG para la vista previa y
+// el backend lo convierte a PNG para Google Wallet: se ven exactamente igual.
+import { z } from 'zod';
+
+export const STAMPS_MIN = 2;
+export const STAMPS_MAX = 20;
+
+// Íconos propios (24×24, trazo). Sin imágenes de terceros.
+export const STAMP_ICONS = Object.freeze([
+    { id: 'taza', label: 'Taza', path: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M16 10h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v3 M12 3v3' },
+    { id: 'tijera', label: 'Tijera', path: 'M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M8.5 8.5L20 20 M8.5 15.5L20 4' },
+    { id: 'unas', label: 'Uñas', path: 'M10 3h4v4h-4z M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z M10 12h4' },
+    { id: 'pan', label: 'Pan', path: 'M4 12a4 4 0 0 1 2-7h12a4 4 0 0 1 2 7v7H4z M9 11v4 M15 11v4' },
+    { id: 'plato', label: 'Plato', path: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0 M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0' },
+    { id: 'estrella', label: 'Estrella', path: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z' },
+    { id: 'corazon', label: 'Corazón', path: 'M12 20s-7.5-4.6-9.2-9.4A4.8 4.8 0 0 1 12 6.6a4.8 4.8 0 0 1 9.2 4c-1.7 4.8-9.2 9.4-9.2 9.4z' },
+    { id: 'check', label: 'Check', path: 'M5 12.5l4.5 4.5L19 7.5' },
+]);
+
+export const STAMP_ICON_IDS = STAMP_ICONS.map((i) => i.id);
+
+// Plantillas por tipo de negocio. pattern = textura de fondo del banner.
+export const PROGRAM_TEMPLATES = Object.freeze([
+    { id: 'cafeteria', label: 'Cafetería', backgroundColor: '#4A2C1D', stampIcon: 'taza', pattern: 'dots', defaultName: 'Tarjeta cafetera', defaultReward: 'Un café gratis', defaultStamps: 10 },
+    { id: 'restaurante', label: 'Restaurante', backgroundColor: '#9A2E1C', stampIcon: 'plato', pattern: 'stripes', defaultName: 'Cliente frecuente', defaultReward: 'Un almuerzo gratis', defaultStamps: 8 },
+    { id: 'panaderia', label: 'Panadería', backgroundColor: '#A0621A', stampIcon: 'pan', pattern: 'waves', defaultName: 'Club del pan', defaultReward: 'Un pan gratis', defaultStamps: 10 },
+    { id: 'barberia', label: 'Barbería', backgroundColor: '#16173D', stampIcon: 'tijera', pattern: 'diagonal', defaultName: 'Corte fiel', defaultReward: 'Un corte gratis', defaultStamps: 6 },
+    { id: 'unas', label: 'Uñas y peluquería', backgroundColor: '#C2185B', stampIcon: 'unas', pattern: 'circles', defaultName: 'Manos felices', defaultReward: 'Un manicure gratis', defaultStamps: 6 },
+    { id: 'generica', label: 'Genérica', backgroundColor: '#6A4CE0', stampIcon: 'estrella', pattern: 'grid', defaultName: 'Tarjeta de sellos', defaultReward: 'Un premio sorpresa', defaultStamps: 10 },
+]);
+
+export const PROGRAM_TEMPLATE_IDS = PROGRAM_TEMPLATES.map((t) => t.id);
+
+const CATEGORY_TO_TEMPLATE = {
+    cafeteria: 'cafeteria',
+    restaurante: 'restaurante',
+    panaderia: 'panaderia',
+    barberia: 'barberia',
+    salon_unas: 'unas',
+    peluqueria: 'unas',
+};
+
+/** Plantilla sugerida según la categoría del comercio (FID-12). */
+export function suggestTemplate(category) {
+    const id = CATEGORY_TO_TEMPLATE[category] ?? 'generica';
+    return PROGRAM_TEMPLATES.find((t) => t.id === id);
+}
+
+export const findTemplate = (id) => PROGRAM_TEMPLATES.find((t) => t.id === id) ?? PROGRAM_TEMPLATES.at(-1);
+export const findStampIcon = (id) => STAMP_ICONS.find((i) => i.id === id) ?? STAMP_ICONS[5];
+
+export const programSchema = z.object({
+    name: z
+        .string({ error: 'Ingresa el nombre del programa' })
+        .trim()
+        .min(1, 'Ingresa el nombre del programa')
+        .min(2, 'El nombre debe tener al menos 2 caracteres')
+        .max(60, 'El nombre es demasiado largo'),
+    stampsRequired: z.coerce
+        .number({ error: 'Indica cuántos sellos se necesitan' })
+        .int('Los sellos deben ser un número entero')
+        .min(STAMPS_MIN, `Mínimo ${STAMPS_MIN} sellos`)
+        .max(STAMPS_MAX, `Máximo ${STAMPS_MAX} sellos`),
+    rewardDescription: z
+        .string({ error: 'Describe el premio' })
+        .trim()
+        .min(1, 'Describe el premio')
+        .min(3, 'Describe el premio con al menos 3 caracteres')
+        .max(120, 'La descripción del premio es demasiado larga'),
+    template: z.enum(PROGRAM_TEMPLATE_IDS, { error: 'Elige una plantilla' }),
+    backgroundColor: z
+        .string({ error: 'Elige un color' })
+        .trim()
+        .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe tener el formato #RRGGBB')
+        .transform((v) => v.toUpperCase()),
+    stampIcon: z.enum(STAMP_ICON_IDS, { error: 'Elige un ícono de sello' }),
+});
+
+// ── Banner con sellos (heroImage de Google Wallet, 1032×336) ─────────────
+
+export const BANNER_WIDTH = 1032;
+export const BANNER_HEIGHT = 336;
+
+function luminance(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+
+function patternDef(pattern, ink) {
+    const o = 0.09;
+    switch (pattern) {
+        case 'dots':
+            return `<pattern id="p" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="3" fill="${ink}" fill-opacity="${o}"/></pattern>`;
+        case 'stripes':
+            return `<pattern id="p" width="36" height="36" patternUnits="userSpaceOnUse"><rect width="36" height="12" fill="${ink}" fill-opacity="${o}"/></pattern>`;
+        case 'waves':
+            return `<pattern id="p" width="80" height="40" patternUnits="userSpaceOnUse"><path d="M0 20 Q20 4 40 20 T80 20" fill="none" stroke="${ink}" stroke-opacity="${o + 0.03}" stroke-width="4"/></pattern>`;
+        case 'diagonal':
+            return `<pattern id="p" width="32" height="32" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="32" fill="${ink}" fill-opacity="${o}"/></pattern>`;
+        case 'circles':
+            return `<pattern id="p" width="72" height="72" patternUnits="userSpaceOnUse"><circle cx="36" cy="36" r="22" fill="none" stroke="${ink}" stroke-opacity="${o + 0.03}" stroke-width="4"/></pattern>`;
+        default:
+            return `<pattern id="p" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="${ink}" stroke-opacity="${o + 0.02}" stroke-width="2"/></pattern>`;
+    }
+}
+
+/**
+ * SVG del banner con `filled` de `required` sellos llenos.
+ * Solo usa valores validados (color hex, ids de plantilla e ícono): ningún texto
+ * del usuario entra al SVG.
+ */
+export function buildStampBannerSvg({ template, backgroundColor, stampIcon, stampsRequired, filled = 0 }) {
+    const tpl = findTemplate(template);
+    const icon = findStampIcon(stampIcon);
+    const bg = /^#[0-9A-Fa-f]{6}$/.test(backgroundColor || '') ? backgroundColor : tpl.backgroundColor;
+    const required = Math.min(STAMPS_MAX, Math.max(1, Math.trunc(stampsRequired) || 1));
+    const done = Math.min(required, Math.max(0, Math.trunc(filled) || 0));
+
+    // En fondos claros los sellos van en navy; en oscuros, en blanco.
+    const light = luminance(bg) > 0.62;
+    const ink = light ? '#16173D' : '#FFFFFF';
+
+    const rows = required > 10 ? 2 : 1;
+    const perRow = Math.ceil(required / rows);
+    const padX = 56;
+    const gap = 18;
+    const maxByWidth = (BANNER_WIDTH - padX * 2 - gap * (perRow - 1)) / perRow;
+    const maxByHeight = rows === 1 ? 150 : (BANNER_HEIGHT - 72 - gap) / 2;
+    const d = Math.floor(Math.min(maxByWidth, maxByHeight, 150));
+    const r = d / 2;
+    const blockH = rows * d + (rows - 1) * gap;
+    const top = (BANNER_HEIGHT - blockH) / 2;
+
+    const stamps = [];
+    for (let i = 0; i < required; i += 1) {
+        const row = Math.floor(i / perRow);
+        const inRow = row === rows - 1 ? required - perRow * (rows - 1) : perRow;
+        const col = i - row * perRow;
+        const rowW = inRow * d + (inRow - 1) * gap;
+        const cx = (BANNER_WIDTH - rowW) / 2 + col * (d + gap) + r;
+        const cy = top + row * (d + gap) + r;
+        const isFilled = i < done;
+        const iconSize = d * 0.5;
+        const scale = iconSize / 24;
+        const ix = cx - iconSize / 2;
+        const iy = cy - iconSize / 2;
+
+        if (isFilled) {
+            stamps.push(
+                `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${ink}"/>` +
+                    `<g transform="translate(${ix} ${iy}) scale(${scale})"><path d="${icon.path}" fill="none" stroke="${bg}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`
+            );
+        } else {
+            stamps.push(
+                `<circle cx="${cx}" cy="${cy}" r="${r - 2}" fill="${ink}" fill-opacity="0.06" stroke="${ink}" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="7 7"/>` +
+                    `<g transform="translate(${ix} ${iy}) scale(${scale})" opacity="0.28"><path d="${icon.path}" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>`
+            );
+        }
+    }
+
+    return (
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${BANNER_WIDTH}" height="${BANNER_HEIGHT}" viewBox="0 0 ${BANNER_WIDTH} ${BANNER_HEIGHT}">` +
+        `<defs>${patternDef(tpl.pattern, ink)}</defs>` +
+        `<rect width="${BANNER_WIDTH}" height="${BANNER_HEIGHT}" fill="${bg}"/>` +
+        `<rect width="${BANNER_WIDTH}" height="${BANNER_HEIGHT}" fill="url(#p)"/>` +
+        stamps.join('') +
+        `</svg>`
+    );
+}

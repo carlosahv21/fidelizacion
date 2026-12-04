@@ -8,7 +8,13 @@ import AppError from '#shared/utils/AppError.js';
 import { getGoogleWalletConfig } from '#config/googleWallet.js';
 import { walletRequest, buildSaveUrl, GoogleWalletApiError } from './googleWallet.client.js';
 import { findCardForWallet, setCardGoogleObjectId } from '#domains/cards/cards.repository.js';
-import { listProgramsWithGoogleClass, setProgramGoogleClassId } from '#domains/programs/programs.repository.js';
+import {
+    findProgram,
+    listProgramWalletCards,
+    listProgramsWithGoogleClass,
+    setProgramGoogleClassId,
+} from '#domains/programs/programs.repository.js';
+import { publicBannerUrl } from '#services/banner/bannerService.js';
 import { findMerchantProfile } from '#domains/merchants/merchants.repository.js';
 import { isPubliclyReachable, publicUrl } from '#services/storage/fileStorage.js';
 
@@ -34,6 +40,14 @@ function resolveLogoUrl(programLogoUrl, merchantLogoPath, defaultLogoUrl) {
     return defaultLogoUrl;
 }
 
+/** heroImage con los sellos dibujados (FID-14); solo si Google puede descargarlo. */
+function heroImage(programId, filled, designVersion) {
+    const uri = publicBannerUrl(programId, filled, designVersion);
+    return uri
+        ? { heroImage: { sourceUri: { uri }, contentDescription: { defaultValue: { language: 'es', value: `${filled} sellos` } } } }
+        : {};
+}
+
 const programLogo = (uri, merchantName) => ({
     sourceUri: { uri },
     contentDescription: { defaultValue: { language: 'es', value: `Logo de ${merchantName}` } },
@@ -49,6 +63,7 @@ function buildLoyaltyClass(card, { issuerId, defaultLogoUrl }) {
             card.merchant_name
         ),
         hexBackgroundColor: card.background_color,
+        ...heroImage(card.program_id, 0, card.design_version),
         countryCode: 'CO',
         reviewStatus: 'UNDER_REVIEW',
     };
@@ -62,6 +77,7 @@ function buildLoyaltyObject(card, classId, { issuerId }) {
         accountName: card.customer_name,
         accountId: shortCode(card.id),
         loyaltyPoints: stampsBalance(card.current_stamps, card.stamps_required),
+        ...heroImage(card.program_id, card.current_stamps, card.design_version),
         textModulesData: [
             { id: 'reward', header: 'Premio', body: card.reward_description },
         ],
@@ -106,6 +122,7 @@ async function ensureLoyaltyObject(merchantId, card, classId, config) {
         // Ya existía: lo dejamos al día con los sellos actuales.
         await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(body.id)}`, {
             loyaltyPoints: body.loyaltyPoints,
+            ...(body.heroImage ? { heroImage: body.heroImage } : {}),
         });
     }
 
@@ -140,12 +157,13 @@ export async function getGoogleSaveUrl(merchantId, cardId) {
  * quedó guardado en la base, así que solo informa el resultado.
  * @returns {'ok'|'failed'|'skipped'}
  */
-export async function syncCardStamps({ googleObjectId, currentStamps, stampsRequired }) {
+export async function syncCardStamps({ googleObjectId, currentStamps, stampsRequired, programId, designVersion }) {
     if (!googleObjectId) return 'skipped';
 
     try {
         await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(googleObjectId)}`, {
             loyaltyPoints: stampsBalance(currentStamps, stampsRequired),
+            ...(programId ? heroImage(programId, currentStamps, designVersion) : {}),
         });
         return 'ok';
     } catch (err) {
@@ -185,6 +203,51 @@ export async function syncMerchantClasses(merchantId) {
     } catch (err) {
         const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
         console.error(`[GoogleWallet] Actualizar plantillas del comercio falló (${detail})`);
+        return 'failed';
+    }
+}
+
+/**
+ * Tras editar el programa (FID-14): actualiza la plantilla en Google y todas las
+ * tarjetas ya emitidas (nombre, color, banner y "x de N"). Nunca lanza.
+ * @returns {Promise<'ok'|'failed'|'skipped'>}
+ */
+export async function syncProgramToWallet(merchantId, programId) {
+    try {
+        const program = await findProgram(merchantId, programId);
+        if (!program?.google_wallet_class_id) return 'skipped';
+
+        const merchant = await findMerchantProfile(merchantId);
+        const { defaultLogoUrl } = getGoogleWalletConfig();
+
+        await walletRequest('PATCH', `/loyaltyClass/${encodeURIComponent(program.google_wallet_class_id)}`, {
+            issuerName: merchant.name,
+            programName: program.name,
+            hexBackgroundColor: program.background_color,
+            programLogo: programLogo(resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl), merchant.name),
+            ...heroImage(program.id, 0, program.design_version),
+            reviewStatus: 'UNDER_REVIEW',
+        });
+
+        const cards = await listProgramWalletCards(merchantId, programId);
+        let failures = 0;
+        for (const card of cards) {
+            const current = Math.min(card.current_stamps, program.stamps_required);
+            try {
+                await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
+                    loyaltyPoints: stampsBalance(current, program.stamps_required),
+                    ...heroImage(program.id, current, program.design_version),
+                });
+            } catch (err) {
+                failures += 1;
+                const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+                console.error(`[GoogleWallet] Actualizar una tarjeta del programa falló (${detail})`);
+            }
+        }
+        return failures === 0 ? 'ok' : 'failed';
+    } catch (err) {
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Actualizar el programa falló (${detail})`);
         return 'failed';
     }
 }

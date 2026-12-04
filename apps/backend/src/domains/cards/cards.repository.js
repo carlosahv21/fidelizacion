@@ -46,7 +46,10 @@ export function findCardForWallet(merchantId, id) {
             'p.background_color',
             'p.text_color',
             'p.logo_url',
-            'p.google_wallet_class_id'
+            'p.google_wallet_class_id',
+            'p.template',
+            'p.stamp_icon',
+            'p.design_version'
         )
         .where('c.id', id)
         .first();
@@ -82,7 +85,7 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
 
         const program = await scoped('loyalty_programs', merchantId, trx)
             .where({ id: card.program_id })
-            .first('stamps_required');
+            .first('stamps_required', 'design_version');
 
         const missing = program.stamps_required - card.current_stamps;
         if (missing <= 0) {
@@ -111,6 +114,8 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
             stampsRequired: program.stamps_required,
             completed: currentStamps === program.stamps_required,
             googleObjectId: card.google_wallet_object_id,
+            programId: card.program_id,
+            designVersion: program.design_version,
         };
     });
 }

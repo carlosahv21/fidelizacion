@@ -48,8 +48,8 @@ router.post('/:id/stamps', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const quantity = parseQuantity(req.body?.quantity);
 
-    const { googleObjectId, ...result } = await addStamps(req.merchantId, id, quantity);
-    const googleSync = await syncCardStamps({ googleObjectId, ...result });
+    const { googleObjectId, programId, designVersion, ...result } = await addStamps(req.merchantId, id, quantity);
+    const googleSync = await syncCardStamps({ googleObjectId, programId, designVersion, ...result });
 
     ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync });
 }));

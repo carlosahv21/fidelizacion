@@ -60,3 +60,9 @@ export const accountApi = {
     updateProfile: (values) => api('/account/profile', { method: 'PATCH', body: values }),
     changePassword: (values) => api('/account/password', { method: 'POST', body: values }),
 };
+
+export const programsApi = {
+    getActive: () => api('/programs/active'),
+    create: (values) => api('/programs', { method: 'POST', body: values }),
+    update: (id, values) => api(`/programs/${id}`, { method: 'PUT', body: values }),
+};
