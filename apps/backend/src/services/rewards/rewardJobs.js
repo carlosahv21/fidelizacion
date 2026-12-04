@@ -5,11 +5,15 @@
 //      movimiento 'expiration' y se actualiza el pase en Google Wallet.
 //   2. Envía el recordatorio "Tu premio está por vencer" a quien le quedan
 //      REWARD_REMINDER_DAYS días o menos.
+//   3. FID-28: borra definitivamente (anonimiza) los clientes que llevan
+//      TRASH_RETENTION_DAYS días en la papelera.
 //
 // Si hay varios backends corriendo, un advisory lock de PostgreSQL deja que solo
 // uno trabaje en cada vuelta. REWARD_JOBS_DISABLED=true lo apaga.
 import knex from '#config/knex.js';
-import { REWARD_REMINDER_DAYS } from '@rebono/shared';
+import { REWARD_REMINDER_DAYS, TRASH_RETENTION_DAYS } from '@rebono/shared';
+import { listTrashToPurgeAllMerchants } from '#domains/customers/customers.repository.js';
+import { anonymizeAndClearWallet } from '#domains/customers/customers.service.js';
 import {
     expireReward,
     listExpiredRewardsAllMerchants,
@@ -41,7 +45,12 @@ export function runRewardJobs() {
             if ((await notifyRewardExpiring(card.merchant_id, card.id)) === 'sent') reminded += 1;
         }
 
-        return { expired, reminded };
+        let purged = 0;
+        for (const customer of await listTrashToPurgeAllMerchants(TRASH_RETENTION_DAYS)) {
+            if ((await anonymizeAndClearWallet(customer.merchant_id, customer.id)).purged) purged += 1;
+        }
+
+        return { expired, reminded, purged };
     });
 }
 
@@ -51,6 +60,7 @@ async function tick() {
         if (result.expired || result.reminded) {
             console.log(`[Premios] ${result.expired} premio(s) vencido(s), ${result.reminded} recordatorio(s) enviado(s)`);
         }
+        if (result.purged) console.log(`[Papelera] ${result.purged} cliente(s) borrado(s) definitivamente`);
     } catch (err) {
         console.error(`[Premios] El proceso programado falló: ${err.message}`);
     }

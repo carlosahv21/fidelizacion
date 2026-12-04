@@ -7,6 +7,7 @@ import { CONSENT_VERSION, MERCHANT_STATUS } from '@rebono/shared';
 import { findMerchantProfile, slugify } from '#domains/merchants/merchants.repository.js';
 import { findActiveProgram, findProgram } from '#domains/programs/programs.repository.js';
 import { publicUrl } from '#services/storage/fileStorage.js';
+import { anonymizeCustomer } from '#domains/customers/customers.repository.js';
 import { buildPosterPdf } from '#services/poster/posterService.js';
 import {
     codeExists,
@@ -179,7 +180,11 @@ export async function registerCustomer(code, data) {
                     'TOO_MANY_SIGNUPS'
                 );
             }
-            if (await findCustomerByPhone(link.merchant_id, data.phone, trx)) throw ALREADY_REGISTERED();
+            const existing = await findCustomerByPhone(link.merchant_id, data.phone, trx);
+            if (existing && !existing.deleted_at) throw ALREADY_REGISTERED();
+            // FID-28: si estaba en la papelera, el registro viejo se borra definitivamente
+            // y empieza de cero con su nueva autorización.
+            if (existing) await anonymizeCustomer(link.merchant_id, existing.id, trx);
 
             return insertQrCustomerWithCard(link.merchant_id, link.program_id, { ...data, consentVersion: CONSENT_VERSION }, trx);
         })

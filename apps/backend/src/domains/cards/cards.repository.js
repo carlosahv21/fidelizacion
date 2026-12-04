@@ -141,6 +141,7 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
             .where({ id: cardId })
             .update({
                 current_stamps: currentStamps,
+                last_stamp_at: trx.fn.now(),
                 ...(completed
                     ? {
                           completed_at: trx.fn.now(),
@@ -181,7 +182,9 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
 
 /** Tarjetas de cualquier comercio con el premio vencido sin reclamar. */
 export function listExpiredRewardsAllMerchants(limit = 500) {
+    // Las bloqueadas (cliente en la papelera) no vencen: si lo restauran, vence entonces.
     return knex('cards')
+        .where('status', CARD_STATUS.ACTIVE)
         .whereNotNull('reward_expires_at')
         .where('reward_expires_at', '<=', knex.fn.now())
         .orderBy('reward_expires_at')
@@ -195,6 +198,7 @@ export function listExpiredRewardsAllMerchants(limit = 500) {
  */
 export function listRewardsToRemindAllMerchants(days, limit = 500) {
     return knex('cards as c')
+        .where('c.status', CARD_STATUS.ACTIVE)
         .whereNotNull('c.google_wallet_object_id')
         .whereNotNull('c.reward_expires_at')
         .where('c.reward_expires_at', '>', knex.fn.now())

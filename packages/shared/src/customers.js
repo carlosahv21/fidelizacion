@@ -22,17 +22,18 @@ const isPastDate = (value) => {
     return !Number.isNaN(date.getTime()) && date.getUTCFullYear() >= 1900 && date < new Date();
 };
 
-export const customerSignupSchema = z.object({
+/** Campos del cliente. `self`: lo llena el propio cliente (mensajes en segunda persona). */
+const customerFields = (self) => ({
     name: z
-        .string({ error: 'Escribe tu nombre' })
+        .string({ error: self ? 'Escribe tu nombre' : 'Escribe el nombre' })
         .trim()
-        .min(1, 'Escribe tu nombre')
-        .min(2, 'Tu nombre debe tener al menos 2 letras')
+        .min(1, self ? 'Escribe tu nombre' : 'Escribe el nombre')
+        .min(2, self ? 'Tu nombre debe tener al menos 2 letras' : 'El nombre debe tener al menos 2 letras')
         .max(80, 'El nombre es demasiado largo'),
     phone: z
-        .string({ error: 'Escribe tu celular' })
+        .string({ error: self ? 'Escribe tu celular' : 'Escribe el celular' })
         .trim()
-        .min(1, 'Escribe tu celular')
+        .min(1, self ? 'Escribe tu celular' : 'Escribe el celular')
         .transform((value, ctx) => {
             const phone = normalizeColombianMobile(value);
             if (!phone) {
@@ -48,8 +49,48 @@ export const customerSignupSchema = z.object({
         .nullish()
         .transform((v) => v || null)
         .refine((v) => v === null || (/^\d{4}-\d{2}-\d{2}$/.test(v) && isPastDate(v)), 'Revisa la fecha de cumpleaños'),
+});
+
+/** Registro del propio cliente desde el QR (FID-18). */
+export const customerSignupSchema = z.object({
+    ...customerFields(true),
     consent: z.literal(true, { error: 'Para crear tu tarjeta debes aceptar el tratamiento de tus datos' }),
 });
+
+/** Alta desde el panel (FID-28): el empleado confirma que el cliente autorizó. */
+export const customerCreateSchema = z.object({
+    ...customerFields(false),
+    consent: z.literal(true, { error: 'Confirma que el cliente autorizó el tratamiento de sus datos' }),
+});
+
+/** Edición desde el panel (FID-28). */
+export const customerUpdateSchema = z.object(customerFields(false));
+
+// ── Lista y papelera del panel (FID-28) ───────────────────────────────
+
+/** Días en la papelera antes del borrado definitivo (Ley 1581: 15 días hábiles para la supresión). */
+export const TRASH_RETENTION_DAYS = 15;
+export const ANONYMIZED_CUSTOMER_NAME = 'Cliente eliminado';
+
+export const CUSTOMER_SORTS = Object.freeze(['name', 'stamps', 'last_stamp', 'created_at']);
+export const CUSTOMER_FILTERS = Object.freeze(['all', 'ready', 'new_month']);
+export const CUSTOMER_PAGE_SIZES = Object.freeze([10, 25, 50]);
+export const DEFAULT_CUSTOMER_PAGE_SIZE = 25;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "hoy", "ayer", "hace 3 días", "hace 2 meses"… */
+export function formatRelativeDays(value, now = new Date()) {
+    if (!value) return null;
+    const days = Math.floor((now.getTime() - new Date(value).getTime()) / DAY_MS);
+    if (days <= 0) return 'hoy';
+    if (days === 1) return 'ayer';
+    if (days < 30) return `hace ${days} días`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return months === 1 ? 'hace 1 mes' : `hace ${months} meses`;
+    const years = Math.floor(days / 365);
+    return years === 1 ? 'hace 1 año' : `hace ${years} años`;
+}
 
 // ── Distribución de la tarjeta (FID-19) ───────────────────────────────
 

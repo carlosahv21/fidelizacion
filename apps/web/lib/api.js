@@ -8,6 +8,7 @@ export class ApiError extends Error {
         this.status = status;
         this.code = body?.code ?? null;
         this.fields = body?.data?.fields ?? null;
+        this.data = body?.data ?? null;
     }
 }
 
@@ -109,8 +110,15 @@ export const publicApi = {
 
 // Clientes y envío de la tarjeta (FID-19).
 export const customersApi = {
-    list: ({ q = '', page = 1, pageSize = 20 } = {}) =>
-        api(`/customers?${new URLSearchParams({ q, page: String(page), pageSize: String(pageSize) })}`),
+    /** params: { q, filter, sort, dir, page, pageSize } */
+    list: (params = {}) => api(`/customers?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v ?? '')]))}`),
+    create: (values) => api('/customers', { method: 'POST', body: values }),
+    update: (id, values) => api(`/customers/${id}`, { method: 'PATCH', body: values }),
+    // Papelera (FID-28), solo dueño.
+    moveToTrash: (id) => api(`/customers/${id}`, { method: 'DELETE' }),
+    trash: () => api('/customers/trash'),
+    restore: (id) => api(`/customers/${id}/restore`, { method: 'POST' }),
+    purge: (id) => api(`/customers/${id}/permanent`, { method: 'DELETE' }),
 };
 
 export const cardsApi = {
