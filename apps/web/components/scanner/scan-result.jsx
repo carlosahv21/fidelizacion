@@ -14,7 +14,7 @@ function StateNotice({ result }) {
     if (state === 'reward_pending') {
         return (
             <Alert className="border-success/30 bg-success/5 text-success">
-                <strong>Tiene el premio pendiente.</strong>
+                <strong>Tiene el premio listo para canjear.</strong>
                 {card.rewardExpiresAt ? ` Puede reclamarlo hasta el ${formatShortDate(card.rewardExpiresAt)}.` : ''}
             </Alert>
         );
@@ -38,7 +38,7 @@ export function ScanResult({ result, merchant, children }) {
             </CardHeader>
             <CardContent className="grid gap-4">
                 <CardPreview merchant={merchant} values={program} filled={card.currentStamps} hideQr />
-                <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="grid grid-cols-3 gap-3 text-sm">
                     <div>
                         <div className="text-xs text-muted-foreground">Hoy</div>
                         <div className="font-semibold">
@@ -48,6 +48,10 @@ export function ScanResult({ result, merchant, children }) {
                     <div>
                         <div className="text-xs text-muted-foreground">Último sello</div>
                         <div className="font-semibold">{formatRelativeDays(card.lastStampAt) ?? 'Aún no'}</div>
+                    </div>
+                    <div>
+                        <div className="text-xs text-muted-foreground">Premios canjeados</div>
+                        <div className="font-semibold">{card.rewardsRedeemed ?? 0}</div>
                     </div>
                 </div>
                 <StateNotice result={result} />

@@ -20,6 +20,7 @@ function activeProgramCards(merchantId, trx = knex) {
             'ac.status as card_status',
             'ac.reward_expires_at',
             'ac.last_stamp_at',
+            'ac.rewards_redeemed',
             'ac.google_wallet_object_id',
             'ap.stamps_required'
         );
@@ -42,6 +43,7 @@ function customersWithCard(merchantId, trx = knex) {
             'c.card_status',
             'c.reward_expires_at',
             'c.last_stamp_at',
+            'c.rewards_redeemed',
             'c.google_wallet_object_id',
             'c.stamps_required'
         );

@@ -1,7 +1,7 @@
 import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import AppError from '#shared/utils/AppError.js';
-import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_TYPES, stampsLabel } from '@rebono/shared';
+import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_TYPES, formatShortDate, stampsLabel } from '@rebono/shared';
 
 // La tarjeta se filtra por comercio y los joins se atan además por merchant_id;
 // las FKs compuestas ya garantizan que cliente y programa son del mismo comercio.
@@ -74,8 +74,9 @@ export async function stampsGivenToday(cardId, trx = knex) {
     const row = await trx('card_transactions')
         .where({ card_id: cardId })
         .where(function stampsOrUndos() {
+            // Solo los "deshacer" de sellos (negativos); los de un canje (FID-23) no son sellos del día.
             this.where('type', TRANSACTION_TYPES.STAMP).orWhere(function undo() {
-                this.where('type', TRANSACTION_TYPES.ADJUSTMENT).whereNotNull('reverses_transaction_id');
+                this.where('type', TRANSACTION_TYPES.ADJUSTMENT).whereNotNull('reverses_transaction_id').where('quantity', '<', 0);
             });
         })
         .where('created_at', '>=', trx.raw("date_trunc('day', now() AT TIME ZONE ?) AT TIME ZONE ?", [APP_TIMEZONE, APP_TIMEZONE]))
@@ -305,6 +306,8 @@ export function findCardForScan(merchantId, cardId) {
             'c.completed_at',
             'c.reward_expires_at',
             'c.last_stamp_at',
+            'c.cycle',
+            'c.rewards_redeemed',
             'cu.id as customer_id',
             'cu.name as customer_name',
             'cu.phone as customer_phone',
@@ -361,11 +364,15 @@ export function undoStamp(merchantId, cardId, transactionId, user, { isOwner }) 
             }
 
             // Si después se canjeó o venció el premio, la tarjeta ya empezó otra vuelta.
-            const later = await scoped('card_transactions', merchantId, trx)
-                .where({ card_id: cardId })
-                .whereIn('type', [TRANSACTION_TYPES.REDEMPTION, TRANSACTION_TYPES.EXPIRATION])
-                .where('created_at', '>', stamp.created_at)
-                .first('id');
+            const later = await scoped('card_transactions as t', merchantId, trx)
+                .where('t.card_id', cardId)
+                .whereIn('t.type', [TRANSACTION_TYPES.REDEMPTION, TRANSACTION_TYPES.EXPIRATION])
+                .where('t.created_at', '>', stamp.created_at)
+                // Un canje que se deshizo no cuenta (FID-23).
+                .whereNotExists(function reversed() {
+                    this.select(trx.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
+                })
+                .first('t.id');
             if (later) throw new AppError('Después de este sello el premio ya se canjeó o venció: no se puede deshacer', 409, 'CARD_CYCLE_CHANGED');
 
             const remaining = card.current_stamps - stamp.quantity;
@@ -396,6 +403,153 @@ export function undoStamp(merchantId, cardId, transactionId, user, { isOwner }) 
         .catch((err) => {
             // Dos "deshacer" al mismo tiempo: el índice único deja pasar solo uno.
             if (err.code === '23505') throw new AppError('Este sello ya se deshizo', 409, 'ALREADY_UNDONE');
+            throw err;
+        });
+}
+
+// ── Canje del premio (FID-23) ─────────────────────────────────────────
+
+const formatDay = (date) => formatShortDate(date).slice(0, 5); // 04/12
+
+/**
+ * Canjea el premio: la tarjeta vuelve a 0 y empieza otra vuelta. `expectedCycle`
+ * es la vuelta que vio el panel: si ya cambió, alguien lo canjeó antes (doble clic,
+ * dos cajas a la vez) y no se canjea dos veces.
+ */
+export function redeemReward(merchantId, cardId, expectedCycle, userId) {
+    return knex.transaction(async (trx) => {
+        const card = await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .forUpdate()
+            .first('id', 'program_id', 'current_stamps', 'status', 'completed_at', 'reward_expires_at', 'cycle', 'rewards_redeemed');
+        if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+        if (card.status !== CARD_STATUS.ACTIVE) throw new AppError('La tarjeta está bloqueada', 409, 'CARD_BLOCKED');
+
+        const program = await scoped('loyalty_programs', merchantId, trx)
+            .where({ id: card.program_id })
+            .first('stamps_required', 'reward_description');
+
+        const alreadyRedeemed = () => new AppError('Este premio ya se canjeó', 409, 'ALREADY_REDEEMED');
+        if (Number.isInteger(expectedCycle) && card.cycle !== expectedCycle) throw alreadyRedeemed();
+        if (card.current_stamps < program.stamps_required) {
+            if (Number.isInteger(expectedCycle)) throw alreadyRedeemed();
+            throw new AppError('Esta tarjeta todavía no completa sus sellos', 409, 'REWARD_NOT_READY');
+        }
+        if (card.reward_expires_at && new Date(card.reward_expires_at) <= new Date()) {
+            throw new AppError(`El premio venció el ${formatDay(card.reward_expires_at)}`, 409, 'REWARD_EXPIRED');
+        }
+
+        const remaining = card.current_stamps - program.stamps_required;
+        await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .update({
+                current_stamps: remaining,
+                completed_at: null,
+                reward_expires_at: null,
+                cycle: card.cycle + 1,
+                rewards_redeemed: card.rewards_redeemed + 1,
+                updated_at: trx.fn.now(),
+            });
+
+        const [transaction] = await trx('card_transactions')
+            .insert({
+                merchant_id: merchantId,
+                card_id: cardId,
+                type: TRANSACTION_TYPES.REDEMPTION,
+                quantity: program.stamps_required,
+                user_id: userId,
+                note: program.reward_description,
+                // Para deshacer el canje tal cual (FID-23).
+                metadata: JSON.stringify({
+                    previous: { completedAt: card.completed_at, rewardExpiresAt: card.reward_expires_at, cycle: card.cycle },
+                }),
+            })
+            .returning(['id', 'created_at']);
+
+        return {
+            transactionId: transaction.id,
+            undoableUntil: new Date(new Date(transaction.created_at).getTime() + UNDO_WINDOW_MINUTES * 60_000),
+            cardId,
+            currentStamps: remaining,
+            stampsRequired: program.stamps_required,
+            rewardsRedeemed: card.rewards_redeemed + 1,
+            rewardDescription: program.reward_description,
+        };
+    });
+}
+
+/** Deshace un canje (5 minutos, quien canjeó o el dueño, una vez): la tarjeta queda como antes. */
+export function undoRedemption(merchantId, cardId, transactionId, user, { isOwner }) {
+    return knex
+        .transaction(async (trx) => {
+            const card = await scoped('cards', merchantId, trx)
+                .where({ id: cardId })
+                .forUpdate()
+                .first('id', 'program_id', 'current_stamps', 'rewards_redeemed');
+            if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+
+            const redemption = await scoped('card_transactions', merchantId, trx)
+                .where({ id: transactionId, card_id: cardId, type: TRANSACTION_TYPES.REDEMPTION })
+                .first(
+                    'id',
+                    'quantity',
+                    'user_id',
+                    'created_at',
+                    'metadata',
+                    trx.raw(`created_at > now() - interval '${UNDO_WINDOW_MINUTES} minutes' AS undoable`)
+                );
+            if (!redemption) throw new AppError('No encontramos ese canje', 404, 'NOT_FOUND');
+
+            const undone = await scoped('card_transactions', merchantId, trx).where({ reverses_transaction_id: redemption.id }).first('id');
+            if (undone) throw new AppError('Este canje ya se deshizo', 409, 'ALREADY_UNDONE');
+            if (!redemption.undoable) {
+                throw new AppError(`Ya pasaron más de ${UNDO_WINDOW_MINUTES} minutos: este canje no se puede deshacer`, 409, 'UNDO_EXPIRED');
+            }
+            if (!isOwner && redemption.user_id !== user.id) {
+                throw new AppError('Solo quien entregó el premio o el dueño pueden deshacerlo', 403, 'NOT_ALLOWED');
+            }
+
+            // Movimientos posteriores que siguen vigentes: no cuentan los ya deshechos
+            // ni los propios "deshacer".
+            const later = await scoped('card_transactions as t', merchantId, trx)
+                .where('t.card_id', cardId)
+                .where('t.created_at', '>', redemption.created_at)
+                .whereNot('t.id', redemption.id)
+                .whereNull('t.reverses_transaction_id')
+                .whereNotExists(function reversed() {
+                    this.select(trx.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
+                })
+                .first('t.id');
+            if (later) {
+                throw new AppError('Primero deshaz el sello que diste después del canje', 409, 'LATER_MOVEMENTS');
+            }
+
+            const previous = redemption.metadata?.previous ?? {};
+            await scoped('cards', merchantId, trx)
+                .where({ id: cardId })
+                .update({
+                    current_stamps: card.current_stamps + redemption.quantity,
+                    completed_at: previous.completedAt ?? trx.fn.now(),
+                    reward_expires_at: previous.rewardExpiresAt ?? null,
+                    cycle: previous.cycle ?? trx.raw('cycle - 1'),
+                    rewards_redeemed: Math.max(0, card.rewards_redeemed - 1),
+                    updated_at: trx.fn.now(),
+                });
+
+            await trx('card_transactions').insert({
+                merchant_id: merchantId,
+                card_id: cardId,
+                type: TRANSACTION_TYPES.ADJUSTMENT,
+                quantity: redemption.quantity,
+                user_id: user.id,
+                note: 'Deshacer canje',
+                reverses_transaction_id: redemption.id,
+            });
+
+            return { cardId, currentStamps: card.current_stamps + redemption.quantity };
+        })
+        .catch((err) => {
+            if (err.code === '23505') throw new AppError('Este canje ya se deshizo', 409, 'ALREADY_UNDONE');
             throw err;
         });
 }

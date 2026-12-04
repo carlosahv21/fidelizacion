@@ -127,5 +127,8 @@ export const cardsApi = {
     /** Sellos (FID-22). */
     stamp: (cardId, quantity) => api(`/cards/${cardId}/stamps`, { method: 'POST', body: { quantity } }),
     undoStamp: (cardId, transactionId) => api(`/cards/${cardId}/stamps/${transactionId}/undo`, { method: 'POST' }),
+    /** Canje del premio (FID-23). cycle = vuelta que se está viendo (evita canjes dobles). */
+    redeem: (cardId, cycle) => api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle } }),
+    undoRedemption: (cardId, transactionId) => api(`/cards/${cardId}/redemptions/${transactionId}/undo`, { method: 'POST' }),
     googleWalletLink: (cardId) => api(`/cards/${cardId}/google-wallet`, { method: 'POST' }),
 };

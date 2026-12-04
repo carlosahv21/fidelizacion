@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
+import { Check, Copy, Gift, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
 import {
     DEFAULT_CUSTOMER_PAGE_SIZE,
     ROLES,
@@ -103,6 +103,10 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                                 <div className="text-xs text-muted-foreground">Último sello</div>
                                 <div className="font-semibold">{formatRelativeDays(card.lastStampAt) ?? 'Aún no'}</div>
                             </div>
+                            <div>
+                                <div className="text-xs text-muted-foreground">Premios canjeados</div>
+                                <div className="font-semibold">{card.rewardsRedeemed ?? 0}</div>
+                            </div>
                             {card.rewardExpiresAt && (
                                 <div>
                                     <div className="text-xs text-muted-foreground">Premio disponible hasta</div>
@@ -115,7 +119,15 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
 
                         <div className="grid gap-2">
                             <Button type="button" variant="navy" onClick={() => setStamping(true)}>
-                                <Stamp aria-hidden /> Dar sello
+                                {card.currentStamps >= card.stampsRequired ? (
+                                    <>
+                                        <Gift aria-hidden /> Canjear premio
+                                    </>
+                                ) : (
+                                    <>
+                                        <Stamp aria-hidden /> Dar sello
+                                    </>
+                                )}
                             </Button>
                             <Button type="button" onClick={share.sendWhatsapp} disabled={Boolean(share.busy)}>
                                 {share.busy === 'whatsapp' ? <Loader2 className="animate-spin" aria-hidden /> : <MessageCircle aria-hidden />}

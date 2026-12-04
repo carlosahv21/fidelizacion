@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Gift, Loader2, Minus, Plus, Stamp, Undo2 } from 'lucide-react';
 import { STAMP_MODES, stampsLabel } from '@rebono/shared';
 import { cardsApi } from '@/lib/api';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 
@@ -38,10 +39,22 @@ export function StampPanel({ result, onRefresh }) {
     const [last, setLast] = useState(null); // último sello dado en esta pantalla
     const [undone, setUndone] = useState(null);
     const left = useCountdown(last?.deadline);
+    // Canje (FID-23)
+    const [confirmRedeem, setConfirmRedeem] = useState(false);
+    const [redeemed, setRedeemed] = useState(null);
+    const [redeemUndone, setRedeemUndone] = useState(false);
+    const redeemLeft = useCountdown(redeemed?.deadline);
 
     const max = today.available;
     const qty = Math.min(Math.max(1, quantity), Math.max(1, max));
     const canStamp = state === 'active' && max > 0;
+    const canRedeem = state === 'reward_pending';
+    const firstName = customer.name.split(' ')[0];
+
+    const deadlineOf = (res) => ({
+        serverMs: new Date(res.undoableUntil).getTime(),
+        offset: new Date(res.serverNow).getTime() - Date.now(),
+    });
 
     const refresh = async () => onRefresh(await cardsApi.lookup(card.id));
 
@@ -68,6 +81,43 @@ export function StampPanel({ result, onRefresh }) {
         }
     };
 
+    const redeem = async () => {
+        setError(null);
+        setRedeemUndone(false);
+        setBusy('redeem');
+        try {
+            const res = await cardsApi.redeem(card.id, card.cycle);
+            if (navigator.vibrate) navigator.vibrate([80, 60, 160]);
+            setRedeemed({ ...res, deadline: deadlineOf(res) });
+            setLast(null);
+            setUndone(null);
+            setConfirmRedeem(false);
+            await refresh();
+        } catch (err) {
+            setConfirmRedeem(false);
+            setError(err.message);
+            // Si ya lo canjearon en otra caja, se muestra la tarjeta como está ahora.
+            if (err.code === 'ALREADY_REDEEMED' || err.code === 'REWARD_EXPIRED') await refresh().catch(() => {});
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const undoRedeem = async () => {
+        setError(null);
+        setBusy('undo-redeem');
+        try {
+            await cardsApi.undoRedemption(card.id, redeemed.transactionId);
+            setRedeemed(null);
+            setRedeemUndone(true);
+            await refresh();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(null);
+        }
+    };
+
     const undo = async () => {
         setError(null);
         setBusy('undo');
@@ -86,6 +136,36 @@ export function StampPanel({ result, onRefresh }) {
     return (
         <div className="grid gap-3">
             {error && <Alert variant="destructive">{error}</Alert>}
+
+            {redeemed && (
+                <div className="grid gap-3 rounded-xl border border-success/30 bg-success/5 px-4 py-3">
+                    <div className="flex items-start gap-3 text-success">
+                        <Gift className="mt-0.5 size-5 shrink-0" aria-hidden />
+                        <div>
+                            <div className="font-semibold">
+                                Premio entregado · {redeemed.currentStamps} de {redeemed.stampsRequired}
+                            </div>
+                            <div className="text-sm">
+                                {firstName} recibió {redeemed.rewardDescription}. Su tarjeta empezó de nuevo.
+                            </div>
+                        </div>
+                    </div>
+                    {redeemLeft > 0 && (
+                        <Button type="button" variant="outline" size="sm" onClick={undoRedeem} disabled={Boolean(busy)} className="justify-self-start">
+                            {busy === 'undo-redeem' ? <Loader2 className="animate-spin" aria-hidden /> : <Undo2 aria-hidden />}
+                            Deshacer canje ({mmss(redeemLeft)})
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {redeemUndone && <Alert>Canje deshecho: el premio vuelve a estar listo.</Alert>}
+
+            {canRedeem && (
+                <Button type="button" size="lg" onClick={() => setConfirmRedeem(true)} disabled={Boolean(busy)} className="h-auto min-h-14 py-3 text-base whitespace-normal">
+                    <Gift aria-hidden /> Canjear premio: {program.rewardDescription}
+                </Button>
+            )}
 
             {last && (
                 <div className="grid gap-3 rounded-xl border border-success/30 bg-success/5 px-4 py-3">
@@ -144,6 +224,16 @@ export function StampPanel({ result, onRefresh }) {
                     )}
                 </div>
             )}
+
+            <ConfirmDialog
+                open={confirmRedeem}
+                onOpenChange={setConfirmRedeem}
+                title="¿Entregar el premio?"
+                description={`¿Entregar ${program.rewardDescription} a ${customer.name}? Su tarjeta vuelve a 0 sellos.`}
+                confirmLabel="Sí, entregar"
+                onConfirm={redeem}
+                busy={busy === 'redeem'}
+            />
         </div>
     );
 }
