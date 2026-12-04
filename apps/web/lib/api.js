@@ -142,3 +142,8 @@ export const transactionsApi = {
     list: (params) => api(`/transactions?${toQuery(params)}`),
     exportCsv: (params, filename) => apiDownload(`/transactions/export.csv?${toQuery(params)}`, filename),
 };
+
+// Dashboard del comercio (FID-27). El empleado siempre recibe hoy.
+export const dashboardApi = {
+    get: (range) => api(`/dashboard?range=${encodeURIComponent(range)}`),
+};

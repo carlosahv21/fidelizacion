@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, Copy, Gift, History, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
 import {
+    CUSTOMER_FILTERS,
     DEFAULT_CUSTOMER_PAGE_SIZE,
     ROLES,
     TRASH_RETENTION_DAYS,
@@ -198,6 +199,12 @@ export default function CustomersPage() {
     const [trashing, setTrashing] = useState(false);
     const [reloadKey, setReloadKey] = useState(0);
     const detailRef = useRef(null);
+
+    // Enlaces del dashboard (FID-27): /panel/clientes?filtro=ready
+    useEffect(() => {
+        const filter = new URLSearchParams(window.location.search).get('filtro');
+        if (CUSTOMER_FILTERS.includes(filter)) update({ filter });
+    }, [update]);
 
     const reload = () => setReloadKey((k) => k + 1);
 
