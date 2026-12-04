@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import { ROLES, TRASH_RETENTION_DAYS, formatColombianMobile, formatShortDate } from '@rebono/shared';
 import { customersApi } from '@/lib/api';
@@ -10,6 +10,8 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DataTable, Pager, TableSearch, useTableParams } from '@/components/ui/data-table';
+import { Select } from '@/components/ui/select';
 
 // Tipos que pueden ir a la papelera. Hoy solo clientes; después programas, campañas…
 const TABS = [{ id: 'customers', label: 'Clientes' }];
@@ -20,24 +22,42 @@ const purgeText = (purgeAt) => {
     const days = daysLeft(purgeAt);
     return days === 0 ? 'hoy' : days === 1 ? 'en 1 día' : `en ${days} días`;
 };
+const stampsText = (item) => (item.stampsRequired ? `${item.currentStamps} de ${item.stampsRequired}` : '—');
+
+const MOBILE_SORTS = [
+    { value: 'deleted_at:desc', label: 'Eliminado más reciente' },
+    { value: 'deleted_at:asc', label: 'Se borra primero' },
+    { value: 'name:asc', label: 'Nombre (A–Z)' },
+    { value: 'stamps:desc', label: 'Más sellos' },
+];
+
+function PurgeBadge({ purgeAt }) {
+    return <span className={cn('whitespace-nowrap', daysLeft(purgeAt) <= 3 && 'font-semibold text-destructive')}>{purgeText(purgeAt)}</span>;
+}
 
 function CustomersTrash({ onNotice }) {
-    const [state, setState] = useState({ loading: true, error: null, items: [] });
+    const { query, setQuery, params, update, toggleSort, setPage, setPageSize } = useTableParams({
+        storageKey: 'rebono.trash.pageSize',
+        defaults: { sort: 'deleted_at', dir: 'desc' },
+    });
+    const [state, setState] = useState({ loading: true, error: null, items: [], total: 0, firstLoad: true });
+    const [reloadKey, setReloadKey] = useState(0);
     const [busyId, setBusyId] = useState(null);
     const [purgeTarget, setPurgeTarget] = useState(null);
 
-    const load = useCallback(
-        () =>
-            customersApi
-                .trash()
-                .then((items) => setState({ loading: false, error: null, items }))
-                .catch((err) => setState({ loading: false, error: err.message, items: [] })),
-        []
-    );
-
     useEffect(() => {
-        load();
-    }, [load]);
+        let alive = true;
+        setState((s) => ({ ...s, loading: true, error: null }));
+        customersApi
+            .trash(params)
+            .then((data) => alive && setState({ loading: false, error: null, items: data.items, total: data.total, firstLoad: false }))
+            .catch((err) => alive && setState((s) => ({ ...s, loading: false, error: err.message, firstLoad: false })));
+        return () => {
+            alive = false;
+        };
+    }, [params, reloadKey]);
+
+    const reload = () => setReloadKey((k) => k + 1);
 
     const restore = async (item) => {
         setBusyId(item.id);
@@ -48,7 +68,7 @@ function CustomersTrash({ onNotice }) {
                     ? { type: 'warning', text: `${item.name} volvió a tus clientes, pero no se pudo reactivar su tarjeta en Google Wallet.` }
                     : { type: 'success', text: `${item.name} volvió a tus clientes con sus sellos.` }
             );
-            await load();
+            reload();
         } catch (err) {
             onNotice({ type: 'error', text: err.message });
         } finally {
@@ -63,7 +83,7 @@ function CustomersTrash({ onNotice }) {
             await customersApi.purge(item.id);
             onNotice({ type: 'success', text: `Los datos de ${item.name} se borraron definitivamente.` });
             setPurgeTarget(null);
-            await load();
+            reload();
         } catch (err) {
             setPurgeTarget(null);
             onNotice({ type: 'error', text: err.message });
@@ -72,58 +92,105 @@ function CustomersTrash({ onNotice }) {
         }
     };
 
-    if (state.loading) {
+    const actions = (item) => (
+        <div className="flex justify-end gap-1.5">
+            <Button type="button" variant="outline" size="sm" onClick={() => restore(item)} disabled={busyId === item.id}>
+                {busyId === item.id && !purgeTarget ? <Loader2 className="animate-spin" aria-hidden /> : <RotateCcw aria-hidden />}
+                Restaurar
+            </Button>
+            <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPurgeTarget(item)}
+                disabled={busyId === item.id}
+                aria-label={`Eliminar definitivamente a ${item.name}`}
+                title="Eliminar definitivamente"
+            >
+                <Trash2 aria-hidden />
+            </Button>
+        </div>
+    );
+
+    const columns = [
+        { id: 'name', label: 'Nombre', sort: 'name', firstDir: 'asc', className: 'max-w-[200px] truncate font-semibold', cell: (i) => i.name },
+        { id: 'phone', label: 'Celular', className: 'whitespace-nowrap text-muted-foreground', cell: (i) => formatColombianMobile(i.phone) },
+        { id: 'stamps', label: 'Sellos', sort: 'stamps', align: 'right', className: 'font-semibold whitespace-nowrap', cell: stampsText },
+        { id: 'deleted_at', label: 'Eliminado', sort: 'deleted_at', className: 'whitespace-nowrap text-muted-foreground', cell: (i) => formatShortDate(i.deletedAt) },
+        { id: 'deleted_by', label: 'Por', className: 'max-w-[140px] truncate text-muted-foreground', cell: (i) => i.deletedBy ?? '—' },
+        { id: 'purge', label: 'Se borra', className: 'text-muted-foreground', cell: (i) => <PurgeBadge purgeAt={i.purgeAt} /> },
+        { id: 'actions', label: '', align: 'right', cell: actions },
+    ];
+
+    const mobileRow = (i) => (
+        <div className="grid gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
+                <span className="truncate font-semibold">{i.name}</span>
+                <span className="text-right text-sm font-semibold">{stampsText(i)}</span>
+                <span className="text-sm text-muted-foreground">{formatColombianMobile(i.phone)}</span>
+                <span className="text-right text-xs text-muted-foreground">
+                    Se borra <PurgeBadge purgeAt={i.purgeAt} />
+                </span>
+            </div>
+            <div className="text-xs text-muted-foreground">
+                Eliminado el {formatShortDate(i.deletedAt)}
+                {i.deletedBy ? ` por ${i.deletedBy}` : ''}
+            </div>
+            {actions(i)}
+        </div>
+    );
+
+    if (state.firstLoad) {
         return (
             <div className="flex items-center gap-2 p-6 text-muted-foreground">
                 <Loader2 className="size-5 animate-spin text-accent" aria-hidden /> Cargando papelera…
             </div>
         );
     }
-    if (state.error) return <Alert variant="destructive" className="m-4">{state.error}</Alert>;
-    if (state.items.length === 0) {
-        return (
-            <div className="grid justify-items-center gap-2 px-4 py-12 text-center text-sm text-muted-foreground">
-                <Trash2 className="size-8 opacity-40" aria-hidden />
-                La papelera está vacía.
-            </div>
-        );
-    }
+
+    const emptyText = params.q ? 'Ningún cliente de la papelera coincide con la búsqueda.' : 'La papelera está vacía.';
 
     return (
         <>
-            <ul className="divide-y">
-                {state.items.map((item) => (
-                    <li key={item.id} className="grid gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-baseline gap-x-2">
-                                <span className="font-semibold">{item.name}</span>
-                                <span className="text-sm text-muted-foreground">{formatColombianMobile(item.phone)}</span>
-                                {item.stampsRequired && (
-                                    <span className="text-sm text-muted-foreground">
-                                        · {item.currentStamps} de {item.stampsRequired} sellos
-                                    </span>
-                                )}
-                            </div>
-                            <div className="mt-0.5 text-xs text-muted-foreground">
-                                Eliminado el {formatShortDate(item.deletedAt)}
-                                {item.deletedBy ? ` por ${item.deletedBy}` : ''} ·{' '}
-                                <span className={cn(daysLeft(item.purgeAt) <= 3 && 'font-semibold text-destructive')}>
-                                    se borra definitivamente {purgeText(item.purgeAt)}
-                                </span>
-                            </div>
-                        </div>
-                        <div className="flex gap-2">
-                            <Button type="button" variant="outline" size="sm" onClick={() => restore(item)} disabled={busyId === item.id}>
-                                {busyId === item.id && !purgeTarget ? <Loader2 className="animate-spin" aria-hidden /> : <RotateCcw aria-hidden />}
-                                Restaurar
-                            </Button>
-                            <Button type="button" variant="ghost" size="sm" onClick={() => setPurgeTarget(item)} disabled={busyId === item.id}>
-                                <Trash2 aria-hidden /> Eliminar definitivamente
-                            </Button>
-                        </div>
-                    </li>
-                ))}
-            </ul>
+            {state.error && <Alert variant="destructive" className="m-3">{state.error}</Alert>}
+            <div className="grid gap-3 border-b p-3">
+                <TableSearch value={query} onChange={setQuery} placeholder="Buscar por nombre o celular" loading={state.loading} />
+                <div className="md:hidden">
+                    <Select
+                        aria-label="Ordenar por"
+                        value={`${params.sort}:${params.dir}`}
+                        onChange={(e) => {
+                            const [sort, dir] = e.target.value.split(':');
+                            update({ sort, dir });
+                        }}
+                        className="h-9 py-1"
+                    >
+                        {!MOBILE_SORTS.some((o) => o.value === `${params.sort}:${params.dir}`) && (
+                            <option value={`${params.sort}:${params.dir}`}>Orden de la tabla</option>
+                        )}
+                        {MOBILE_SORTS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                                {o.label}
+                            </option>
+                        ))}
+                    </Select>
+                </div>
+            </div>
+
+            <DataTable
+                columns={columns}
+                rows={state.items}
+                sort={params.sort}
+                dir={params.dir}
+                onSort={toggleSort}
+                loading={state.loading}
+                emptyText={emptyText}
+                renderMobileRow={mobileRow}
+            />
+
+            {state.total > 0 && (
+                <Pager page={params.page} pageSize={params.pageSize} total={state.total} onPage={setPage} onPageSize={setPageSize} loading={state.loading} />
+            )}
 
             <ConfirmDialog
                 open={Boolean(purgeTarget)}
@@ -153,7 +220,7 @@ export default function TrashPage() {
     }
 
     return (
-        <div className="flex max-w-4xl flex-col gap-[18px]">
+        <div className="flex flex-col gap-[18px]">
             <div>
                 <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Papelera</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">

@@ -217,26 +217,33 @@ export async function anonymizeCustomer(merchantId, id, trx = knex) {
     return updated > 0;
 }
 
-/** Clientes en la papelera (sin anonimizar), los más recientes primero. */
-export function listTrash(merchantId) {
+/** Base de la papelera: clientes eliminados sin anonimizar, con su tarjeta del programa activo. */
+function trashQuery(merchantId) {
     return scoped('customers as cu', merchantId)
         .whereNotNull('cu.deleted_at')
         .whereNull('cu.anonymized_at')
+        .leftJoin(activeProgramCards(merchantId).as('c'), 'c.customer_id', 'cu.id');
+}
+
+const TRASH_SORT_COLUMNS = {
+    name: 'lower(cu.name)',
+    stamps: 'c.current_stamps',
+    deleted_at: 'cu.deleted_at',
+};
+
+/** Página de la papelera (misma búsqueda que la lista de clientes). */
+export async function listTrashPage(merchantId, { q, sort, dir, page, pageSize }) {
+    const column = TRASH_SORT_COLUMNS[sort] ?? TRASH_SORT_COLUMNS.deleted_at;
+    const direction = dir === 'asc' ? 'ASC' : 'DESC';
+
+    const rows = await applySearch(trashQuery(merchantId), q)
         .leftJoin('users as u', function joinUser() {
             this.on('u.id', 'cu.deleted_by').andOn('u.merchant_id', 'cu.merchant_id');
         })
-        .leftJoin(
-            scoped('cards as tc', merchantId)
-                .join('loyalty_programs as tp', function joinProgram() {
-                    this.on('tp.id', 'tc.program_id').andOn('tp.merchant_id', 'tc.merchant_id');
-                })
-                .where('tp.is_active', true)
-                .select('tc.customer_id', 'tc.current_stamps', 'tp.stamps_required')
-                .as('c'),
-            'c.customer_id',
-            'cu.id'
-        )
-        .orderBy('cu.deleted_at', 'desc')
+        .orderByRaw(`${column} ${direction} NULLS LAST`)
+        .orderBy('cu.id')
+        .limit(pageSize)
+        .offset((page - 1) * pageSize)
         .select(
             'cu.id',
             'cu.name',
@@ -248,6 +255,9 @@ export function listTrash(merchantId) {
             'c.current_stamps',
             'c.stamps_required'
         );
+
+    const countRow = await applySearch(trashQuery(merchantId), q).count('* as total').first();
+    return { rows, total: Number(countRow?.total ?? 0) };
 }
 
 /**

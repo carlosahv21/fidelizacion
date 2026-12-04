@@ -60,8 +60,16 @@ router.post('/', validateBody(customerCreateSchema), asyncHandler(async (req, re
 }));
 
 // ── Papelera (solo dueño). Antes de /:id para que "trash" no se lea como id.
+// ?q=&sort=name|stamps|deleted_at&dir=asc|desc&page=1&pageSize=10|25|50
 router.get('/trash', ownerOnly, asyncHandler(async (req, res) => {
-    ApiResponse.success(res, 200, 'Papelera', await getTrash(req.merchantId));
+    const params = {
+        q: typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '',
+        sort: pick(req.query.sort, ['name', 'stamps', 'deleted_at'], 'deleted_at'),
+        dir: req.query.dir === 'asc' ? 'asc' : 'desc',
+        page: positiveInt(req.query.page, 1),
+        pageSize: pick(Number(req.query.pageSize), CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_PAGE_SIZE),
+    };
+    ApiResponse.success(res, 200, 'Papelera', await getTrash(req.merchantId, params));
 }));
 
 router.patch('/:id', validateBody(customerUpdateSchema), asyncHandler(async (req, res) => {

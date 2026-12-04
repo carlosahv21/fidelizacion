@@ -116,7 +116,7 @@ export const customersApi = {
     update: (id, values) => api(`/customers/${id}`, { method: 'PATCH', body: values }),
     // Papelera (FID-28), solo dueño.
     moveToTrash: (id) => api(`/customers/${id}`, { method: 'DELETE' }),
-    trash: () => api('/customers/trash'),
+    trash: (params = {}) => api(`/customers/trash?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v ?? '')]))}`),
     restore: (id) => api(`/customers/${id}/restore`, { method: 'POST' }),
     purge: (id) => api(`/customers/${id}/permanent`, { method: 'DELETE' }),
 };

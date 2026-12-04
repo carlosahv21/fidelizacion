@@ -11,7 +11,7 @@ import {
     insertCard,
     insertPanelCustomer,
     listCustomerWalletCards,
-    listTrash,
+    listTrashPage,
     moveCustomerToTrash,
     restoreCustomer,
     updateCustomer,
@@ -133,9 +133,9 @@ export async function purgeCustomer(merchantId, id) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export async function getTrash(merchantId) {
-    const rows = await listTrash(merchantId);
-    return rows.map((row) => ({
+export async function getTrash(merchantId, params) {
+    const { rows, total } = await listTrashPage(merchantId, params);
+    const items = rows.map((row) => ({
         id: row.id,
         name: row.name,
         phone: row.phone,
@@ -147,4 +147,5 @@ export async function getTrash(merchantId) {
         currentStamps: row.current_stamps,
         stampsRequired: row.stamps_required,
     }));
+    return { items, total, page: params.page, pageSize: params.pageSize };
 }

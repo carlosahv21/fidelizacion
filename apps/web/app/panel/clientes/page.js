@@ -1,25 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Check, Copy, Loader2, MessageCircle, Pencil, Plus, QrCode, Trash2 } from 'lucide-react';
 import {
-    ArrowDown,
-    ArrowUp,
-    ArrowUpDown,
-    Check,
-    ChevronLeft,
-    ChevronRight,
-    Copy,
-    Loader2,
-    MessageCircle,
-    Pencil,
-    Plus,
-    QrCode,
-    Search,
-    Trash2,
-} from 'lucide-react';
-import {
-    CUSTOMER_PAGE_SIZES,
     DEFAULT_CUSTOMER_PAGE_SIZE,
     ROLES,
     TRASH_RETENTION_DAYS,
@@ -37,11 +21,13 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Input } from '@/components/ui/input';
+import { DataTable, Pager, TableSearch, useTableParams } from '@/components/ui/data-table';
 import { Select } from '@/components/ui/select';
 
 const SOURCE_LABEL = { qr: 'QR', panel: 'Panel' };
-const PAGE_SIZE_KEY = 'rebono.customers.pageSize';
+
+const stampsText = (card) =>
+    !card ? '—' : card.currentStamps >= card.stampsRequired ? '¡Premio listo!' : `${card.currentStamps} de ${card.stampsRequired}`;
 
 const FILTERS = [
     { id: 'all', label: 'Todos' },
@@ -51,13 +37,22 @@ const FILTERS = [
 
 // Columnas de la tabla. sort = clave de orden del API (sin sort: no se ordena por ella).
 const COLUMNS = [
-    { id: 'name', label: 'Nombre', sort: 'name' },
-    { id: 'phone', label: 'Celular' },
-    { id: 'stamps', label: 'Sellos', sort: 'stamps', align: 'right' },
-    { id: 'last_stamp', label: 'Último sello', sort: 'last_stamp' },
-    { id: 'created_at', label: 'Registro', sort: 'created_at' },
-    { id: 'source', label: 'Origen' },
+    { id: 'name', label: 'Nombre', sort: 'name', firstDir: 'asc', className: 'max-w-[220px] truncate font-semibold', cell: (c) => c.name },
+    { id: 'phone', label: 'Celular', className: 'whitespace-nowrap text-muted-foreground', cell: (c) => formatColombianMobile(c.phone) },
+    { id: 'stamps', label: 'Sellos', sort: 'stamps', align: 'right', className: 'font-semibold whitespace-nowrap', cell: (c) => stampsText(c.card) },
+    { id: 'last_stamp', label: 'Último sello', sort: 'last_stamp', className: 'whitespace-nowrap text-muted-foreground', cell: (c) => formatRelativeDays(c.card?.lastStampAt) ?? '—' },
+    { id: 'created_at', label: 'Registro', sort: 'created_at', className: 'whitespace-nowrap text-muted-foreground', cell: (c) => formatShortDate(c.createdAt) },
+    { id: 'source', label: 'Origen', className: 'text-muted-foreground', cell: (c) => SOURCE_LABEL[c.source] ?? c.source },
 ];
+
+const mobileRow = (c) => (
+    <span className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
+        <span className="truncate font-semibold">{c.name}</span>
+        <span className="text-right text-sm font-semibold">{stampsText(c.card)}</span>
+        <span className="text-sm text-muted-foreground">{formatColombianMobile(c.phone)}</span>
+        <span className="text-right text-xs whitespace-nowrap text-muted-foreground">Último sello: {formatRelativeDays(c.card?.lastStampAt) ?? '—'}</span>
+    </span>
+);
 
 // Para el celular: un selector en lugar de los encabezados.
 const MOBILE_SORTS = [
@@ -68,18 +63,6 @@ const MOBILE_SORTS = [
     { value: 'last_stamp:desc', label: 'Último sello más reciente' },
     { value: 'last_stamp:asc', label: 'Sin venir hace más tiempo' },
 ];
-
-const stampsText = (card) =>
-    !card ? '—' : card.currentStamps >= card.stampsRequired ? '¡Premio listo!' : `${card.currentStamps} de ${card.stampsRequired}`;
-
-const readPageSize = () => {
-    try {
-        const n = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
-        return CUSTOMER_PAGE_SIZES.includes(n) ? n : DEFAULT_CUSTOMER_PAGE_SIZE;
-    } catch {
-        return DEFAULT_CUSTOMER_PAGE_SIZE;
-    }
-};
 
 /** Tarjeta del cliente (con el diseño real del programa), reenvío y acciones. */
 function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash }) {
@@ -173,75 +156,16 @@ function EmptyDetail({ merchant, program }) {
     );
 }
 
-function SortHeader({ column, sort, dir, onSort }) {
-    if (!column.sort) {
-        return (
-            <th scope="col" className="px-4 py-2.5 text-left font-medium">
-                {column.label}
-            </th>
-        );
-    }
-    const active = sort === column.sort;
-    const Icon = !active ? ArrowUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
-    return (
-        <th scope="col" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={cn('px-2 py-1.5', column.align === 'right' ? 'text-right' : 'text-left')}>
-            <button
-                type="button"
-                onClick={() => onSort(column.sort)}
-                className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition hover:bg-muted',
-                    active ? 'text-foreground' : 'text-muted-foreground'
-                )}
-            >
-                {column.label}
-                <Icon className={cn('size-3.5', !active && 'opacity-50')} aria-hidden />
-            </button>
-        </th>
-    );
-}
-
-function Pager({ page, pageSize, total, onPage, onPageSize, loading }) {
-    const pages = Math.max(1, Math.ceil(total / pageSize));
-    const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
-    const to = Math.min(page * pageSize, total);
-    return (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm">
-            <div className="flex items-center gap-2 text-muted-foreground">
-                <span>Mostrar</span>
-                <Select aria-label="Clientes por página" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} className="h-9 w-[76px] py-1">
-                    {CUSTOMER_PAGE_SIZES.map((n) => (
-                        <option key={n} value={n}>
-                            {n}
-                        </option>
-                    ))}
-                </Select>
-                <span>
-                    · {from}–{to} de {total}
-                </span>
-            </div>
-            <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => onPage(page - 1)} disabled={loading || page <= 1}>
-                    <ChevronLeft aria-hidden /> Anterior
-                </Button>
-                <span className="hidden text-muted-foreground sm:inline">
-                    {page} de {pages}
-                </span>
-                <Button type="button" variant="outline" size="sm" onClick={() => onPage(page + 1)} disabled={loading || page >= pages}>
-                    Siguiente <ChevronRight aria-hidden />
-                </Button>
-            </div>
-        </div>
-    );
-}
-
 // Clientes (FID-19/28): tabla ordenable y paginada, filtros, crear, editar y papelera.
 export default function CustomersPage() {
     const { user, merchant } = usePanelSession();
     const isOwner = user.role === ROLES.OWNER;
 
     const [program, setProgram] = useState(null);
-    const [query, setQuery] = useState('');
-    const [params, setParams] = useState({ q: '', filter: 'all', sort: 'created_at', dir: 'desc', page: 1, pageSize: DEFAULT_CUSTOMER_PAGE_SIZE });
+    const { query, setQuery, params, update, toggleSort, setPage, setPageSize } = useTableParams({
+        storageKey: 'rebono.customers.pageSize',
+        defaults: { filter: 'all', sort: 'created_at', dir: 'desc', pageSize: DEFAULT_CUSTOMER_PAGE_SIZE },
+    });
     const [state, setState] = useState({ loading: true, error: null, items: [], total: 0, firstLoad: true });
     const [selectedId, setSelectedId] = useState(null);
     const [notice, setNotice] = useState(null);
@@ -251,19 +175,11 @@ export default function CustomersPage() {
     const [reloadKey, setReloadKey] = useState(0);
     const detailRef = useRef(null);
 
-    const update = useCallback((changes) => setParams((p) => ({ ...p, page: 1, ...changes })), []);
     const reload = () => setReloadKey((k) => k + 1);
 
     useEffect(() => {
         programsApi.getActive().then(setProgram).catch(() => setProgram(null));
-        setParams((p) => ({ ...p, pageSize: readPageSize() }));
     }, []);
-
-    // Espera a que deje de escribir antes de buscar.
-    useEffect(() => {
-        const t = setTimeout(() => setParams((p) => (p.q === query ? p : { ...p, q: query, page: 1 })), 300);
-        return () => clearTimeout(t);
-    }, [query]);
 
     useEffect(() => {
         let alive = true;
@@ -281,18 +197,6 @@ export default function CustomersPage() {
             alive = false;
         };
     }, [params, reloadKey]);
-
-    const onSort = (column) =>
-        update(params.sort === column ? { dir: params.dir === 'asc' ? 'desc' : 'asc' } : { sort: column, dir: column === 'name' ? 'asc' : 'desc' });
-
-    const onPageSize = (pageSize) => {
-        try {
-            window.localStorage.setItem(PAGE_SIZE_KEY, String(pageSize));
-        } catch {
-            // Sin almacenamiento: solo dura esta visita.
-        }
-        update({ pageSize });
-    };
 
     const select = (id) => {
         setSelectedId(id);
@@ -384,20 +288,7 @@ export default function CustomersPage() {
             <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
                 <Card className="gap-0 overflow-hidden py-0">
                     <div className="grid gap-3 border-b p-3">
-                        <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                            <Input
-                                type="search"
-                                aria-label="Buscar por nombre o celular"
-                                placeholder="Buscar por nombre o celular"
-                                value={query}
-                                onChange={(e) => setQuery(e.target.value)}
-                                className="pl-10"
-                            />
-                            {state.loading && (
-                                <Loader2 className="absolute top-1/2 right-10 size-4 -translate-y-1/2 animate-spin text-accent" aria-label="Buscando" />
-                            )}
-                        </div>
+                        <TableSearch value={query} onChange={setQuery} placeholder="Buscar por nombre o celular" loading={state.loading} />
                         <div className="flex flex-wrap items-center gap-2">
                             {FILTERS.map((f) => (
                                 <button
@@ -436,77 +327,26 @@ export default function CustomersPage() {
                         </div>
                     </div>
 
-                    {state.items.length === 0 ? (
-                        <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyText}</p>
-                    ) : (
-                        <>
-                            {/* Escritorio: tabla con encabezados ordenables. */}
-                            <div className={cn('hidden overflow-x-auto md:block', state.loading && 'opacity-60')}>
-                                <table className="w-full text-sm">
-                                    <thead className="border-b bg-muted/40 text-xs">
-                                        <tr>
-                                            {COLUMNS.map((col) => (
-                                                <SortHeader key={col.id} column={col} sort={params.sort} dir={params.dir} onSort={onSort} />
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y">
-                                        {state.items.map((c) => (
-                                            <tr
-                                                key={c.id}
-                                                onClick={() => select(c.id)}
-                                                aria-selected={c.id === selectedId}
-                                                className={cn('cursor-pointer transition hover:bg-muted/60', c.id === selectedId && 'bg-muted')}
-                                            >
-                                                <td className="max-w-[220px] truncate px-4 py-3 font-semibold">
-                                                    <button type="button" className="text-left outline-none focus-visible:underline" onClick={() => select(c.id)}>
-                                                        {c.name}
-                                                    </button>
-                                                </td>
-                                                <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{formatColombianMobile(c.phone)}</td>
-                                                <td className="px-4 py-3 text-right font-semibold whitespace-nowrap">{stampsText(c.card)}</td>
-                                                <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{formatRelativeDays(c.card?.lastStampAt) ?? '—'}</td>
-                                                <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{formatShortDate(c.createdAt)}</td>
-                                                <td className="px-4 py-3 text-muted-foreground">{SOURCE_LABEL[c.source] ?? c.source}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            {/* Celular: lista. */}
-                            <ul className={cn('divide-y md:hidden', state.loading && 'opacity-60')}>
-                                {state.items.map((c) => (
-                                    <li key={c.id}>
-                                        <button
-                                            type="button"
-                                            onClick={() => select(c.id)}
-                                            aria-pressed={c.id === selectedId}
-                                            className={cn(
-                                                'grid w-full grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 py-3 text-left transition hover:bg-muted/60',
-                                                c.id === selectedId && 'bg-muted'
-                                            )}
-                                        >
-                                            <span className="truncate font-semibold">{c.name}</span>
-                                            <span className="text-right text-sm font-semibold">{stampsText(c.card)}</span>
-                                            <span className="text-sm text-muted-foreground">{formatColombianMobile(c.phone)}</span>
-                                            <span className="text-right text-xs whitespace-nowrap text-muted-foreground">
-                                                Último sello: {formatRelativeDays(c.card?.lastStampAt) ?? '—'}
-                                            </span>
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </>
-                    )}
+                    <DataTable
+                        columns={COLUMNS}
+                        rows={state.items}
+                        sort={params.sort}
+                        dir={params.dir}
+                        onSort={toggleSort}
+                        onRowClick={(c) => select(c.id)}
+                        selectedKey={selectedId}
+                        loading={state.loading}
+                        emptyText={emptyText}
+                        renderMobileRow={mobileRow}
+                    />
 
                     {state.total > 0 && (
                         <Pager
                             page={params.page}
                             pageSize={params.pageSize}
                             total={state.total}
-                            onPage={(page) => setParams((p) => ({ ...p, page }))}
-                            onPageSize={onPageSize}
+                            onPage={setPage}
+                            onPageSize={setPageSize}
                             loading={state.loading}
                         />
                     )}
