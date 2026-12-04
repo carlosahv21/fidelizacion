@@ -3,7 +3,8 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { listCards, findCardById, addStamps } from './cards.repository.js';
+import { listCards, findCardById, addStamps, undoStamp } from './cards.repository.js';
+import { ROLES } from '@rebono/shared';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
 import { lookupCard } from './scan.service.js';
@@ -60,7 +61,17 @@ router.post('/:id/stamps', asyncHandler(async (req, res) => {
     const googleSync = await syncCardToWallet(req.merchantId, id);
     const notification = result.completed ? await notifyRewardReady(req.merchantId, id) : 'skipped';
 
-    ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync, notification });
+    ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync, notification, serverNow: new Date() });
+}));
+
+// FID-22: deshacer un sello (5 minutos; quien lo dio o el dueño).
+router.post('/:id/stamps/:transactionId/undo', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const transactionId = requireUuidParam(req.params.transactionId, 'No encontramos ese sello');
+
+    const result = await undoStamp(req.merchantId, id, transactionId, req.user, { isOwner: req.user.role === ROLES.OWNER });
+    const googleSync = await syncCardToWallet(req.merchantId, id);
+    ApiResponse.success(res, 200, 'Sello deshecho', { ...result, googleSync });
 }));
 
 export default router;

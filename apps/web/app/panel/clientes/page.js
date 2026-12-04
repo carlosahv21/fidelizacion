@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Loader2, MessageCircle, Pencil, Plus, QrCode, Trash2 } from 'lucide-react';
+import { Check, Copy, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
 import {
     DEFAULT_CUSTOMER_PAGE_SIZE,
     ROLES,
@@ -17,6 +17,7 @@ import { usePanelSession } from '@/lib/session-context';
 import { CardPreview } from '@/components/program/card-preview';
 import { CustomerFormDialog } from '@/components/customers/customer-form-dialog';
 import { useCardShare } from '@/components/customers/use-card-share';
+import { StampDialog } from '@/components/stamps/stamp-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -65,9 +66,10 @@ const MOBILE_SORTS = [
 ];
 
 /** Tarjeta del cliente (con el diseño real del programa), reenvío y acciones. */
-function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash }) {
+function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash, onChanged }) {
     const share = useCardShare(customer, merchant.name);
     const card = customer.card;
+    const [stamping, setStamping] = useState(false);
 
     return (
         <Card>
@@ -112,6 +114,9 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash 
                         {share.error && <Alert variant="destructive">{share.error}</Alert>}
 
                         <div className="grid gap-2">
+                            <Button type="button" variant="navy" onClick={() => setStamping(true)}>
+                                <Stamp aria-hidden /> Dar sello
+                            </Button>
                             <Button type="button" onClick={share.sendWhatsapp} disabled={Boolean(share.busy)}>
                                 {share.busy === 'whatsapp' ? <Loader2 className="animate-spin" aria-hidden /> : <MessageCircle aria-hidden />}
                                 Enviar tarjeta por WhatsApp
@@ -132,6 +137,7 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash 
                     <Alert>Este cliente no tiene tarjeta en el programa activo.</Alert>
                 )}
             </CardContent>
+            {card && <StampDialog cardId={card.id} merchant={merchant} open={stamping} onOpenChange={setStamping} onChanged={onChanged} />}
         </Card>
     );
 }
@@ -362,6 +368,7 @@ export default function CustomersPage() {
                             isOwner={isOwner}
                             onEdit={() => setForm({ open: true, customer: selected })}
                             onTrash={() => setTrashTarget(selected)}
+                            onChanged={reload}
                         />
                     ) : (
                         <EmptyDetail merchant={merchant} program={program} />
