@@ -1,7 +1,7 @@
 import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import AppError from '#shared/utils/AppError.js';
-import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_TYPES, formatShortDate, stampsLabel } from '@rebono/shared';
+import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_ORIGINS, TRANSACTION_TYPES, formatShortDate, stampsLabel } from '@rebono/shared';
 
 // La tarjeta se filtra por comercio y los joins se atan además por merchant_id;
 // las FKs compuestas ya garantizan que cliente y programa son del mismo comercio.
@@ -102,7 +102,7 @@ export const UNDO_WINDOW_MINUTES = 5;
  * Errores: 404 si la tarjeta no es del comercio, 409 si está bloqueada o completa.
  * @param {string|null} userId - Quién selló. null mientras no hay login (FID-11).
  */
-export function addStamps(merchantId, cardId, quantity, userId = null) {
+export function addStamps(merchantId, cardId, quantity, userId = null, origin = null) {
     return knex.transaction(async (trx) => {
         const card = await scoped('cards', merchantId, trx)
             .where({ id: cardId })
@@ -171,6 +171,7 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
                 type: TRANSACTION_TYPES.STAMP,
                 quantity: added,
                 user_id: userId,
+                origin,
             })
             .returning(['id', 'created_at']);
 
@@ -261,6 +262,7 @@ export function expireReward(merchantId, cardId) {
                 type: TRANSACTION_TYPES.EXPIRATION,
                 quantity: card.current_stamps,
                 user_id: null,
+                origin: TRANSACTION_ORIGINS.SYSTEM,
                 note: 'Premio vencido sin reclamar',
             });
         }
@@ -416,7 +418,7 @@ const formatDay = (date) => formatShortDate(date).slice(0, 5); // 04/12
  * es la vuelta que vio el panel: si ya cambió, alguien lo canjeó antes (doble clic,
  * dos cajas a la vez) y no se canjea dos veces.
  */
-export function redeemReward(merchantId, cardId, expectedCycle, userId) {
+export function redeemReward(merchantId, cardId, expectedCycle, userId, origin = null) {
     return knex.transaction(async (trx) => {
         const card = await scoped('cards', merchantId, trx)
             .where({ id: cardId })
@@ -458,6 +460,7 @@ export function redeemReward(merchantId, cardId, expectedCycle, userId) {
                 type: TRANSACTION_TYPES.REDEMPTION,
                 quantity: program.stamps_required,
                 user_id: userId,
+                origin,
                 note: program.reward_description,
                 // Para deshacer el canje tal cual (FID-23).
                 metadata: JSON.stringify({

@@ -48,6 +48,7 @@ export function StampDialog({ cardId, merchant, open, onOpenChange, onChanged })
                     <ScanResult result={state.result} merchant={merchant}>
                         <StampPanel
                             result={state.result}
+                            origin="clientes"
                             onRefresh={(result) => {
                                 setChanged(true);
                                 setState((s) => ({ ...s, result }));

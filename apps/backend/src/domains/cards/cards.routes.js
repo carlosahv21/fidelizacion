@@ -4,14 +4,24 @@ import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
 import { listCards, findCardById, addStamps, redeemReward, undoRedemption, undoStamp } from './cards.repository.js';
-import { ROLES, formatShortDate } from '@rebono/shared';
+import { ROLES, TRANSACTION_ORIGINS, formatShortDate } from '@rebono/shared';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walletNotifications.js';
 import { lookupCard } from './scan.service.js';
+import { getTransactions, parseFilters, parsePaging } from '#domains/transactions/transactions.service.js';
 
 const router = Router();
 const NOT_FOUND = 'Tarjeta no encontrada';
 const MAX_STAMPS_PER_REQUEST = 20;
+
+const ORIGINS = Object.values(TRANSACTION_ORIGINS).filter((o) => o !== TRANSACTION_ORIGINS.SYSTEM);
+
+/** origin opcional (FID-24): desde dónde se hizo. Sin origen se guarda NULL. */
+function parseOrigin(value) {
+    if (value === undefined || value === null || value === '') return null;
+    if (!ORIGINS.includes(value)) throw new AppError('origin no es válido', 400, 'INVALID_ORIGIN');
+    return value;
+}
 
 /** quantity opcional: entero entre 1 y 20 (1 por defecto). */
 function parseQuantity(value) {
@@ -57,7 +67,7 @@ router.post('/:id/stamps', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const quantity = parseQuantity(req.body?.quantity);
 
-    const result = await addStamps(req.merchantId, id, quantity, req.user?.id ?? null);
+    const result = await addStamps(req.merchantId, id, quantity, req.user?.id ?? null, parseOrigin(req.body?.origin));
     const googleSync = await syncCardToWallet(req.merchantId, id);
     const notification = result.completed ? await notifyRewardReady(req.merchantId, id) : 'skipped';
 
@@ -74,12 +84,19 @@ router.post('/:id/stamps/:transactionId/undo', asyncHandler(async (req, res) => 
     ApiResponse.success(res, 200, 'Sello deshecho', { ...result, googleSync });
 }));
 
+// FID-24: historial de una tarjeta (dueño y empleado).
+router.get('/:id/transactions', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    if (!(await findCardById(req.merchantId, id))) throw new AppError(NOT_FOUND, 404, 'NOT_FOUND');
+    ApiResponse.success(res, 200, 'Movimientos', await getTransactions(req.merchantId, parseFilters(req.query, { cardId: id }), parsePaging(req.query)));
+}));
+
 // FID-23: canjear el premio. body.cycle = vuelta que vio el panel (evita canjes dobles).
 router.post('/:id/redeem', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const cycle = Number.isInteger(req.body?.cycle) ? req.body.cycle : null;
 
-    const result = await redeemReward(req.merchantId, id, cycle, req.user.id);
+    const result = await redeemReward(req.merchantId, id, cycle, req.user.id, parseOrigin(req.body?.origin));
     const googleSync = await syncCardToWallet(req.merchantId, id);
     const message = await postPassMessage(req.merchantId, id, {
         header: '¡Disfruta tu premio!',

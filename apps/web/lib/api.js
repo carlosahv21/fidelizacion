@@ -125,10 +125,20 @@ export const cardsApi = {
     /** Escáner (FID-21): uuid del QR o código corto de 8 caracteres. */
     lookup: (code) => api(`/cards/lookup?code=${encodeURIComponent(code)}`),
     /** Sellos (FID-22). */
-    stamp: (cardId, quantity) => api(`/cards/${cardId}/stamps`, { method: 'POST', body: { quantity } }),
+    stamp: (cardId, quantity, origin) => api(`/cards/${cardId}/stamps`, { method: 'POST', body: { quantity, origin } }),
     undoStamp: (cardId, transactionId) => api(`/cards/${cardId}/stamps/${transactionId}/undo`, { method: 'POST' }),
     /** Canje del premio (FID-23). cycle = vuelta que se está viendo (evita canjes dobles). */
-    redeem: (cardId, cycle) => api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle } }),
+    redeem: (cardId, cycle, origin) => api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle, origin } }),
+    /** Historial de la tarjeta (FID-24). */
+    transactions: (cardId, params = {}) => api(`/cards/${cardId}/transactions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]))}`),
     undoRedemption: (cardId, transactionId) => api(`/cards/${cardId}/redemptions/${transactionId}/undo`, { method: 'POST' }),
     googleWalletLink: (cardId) => api(`/cards/${cardId}/google-wallet`, { method: 'POST' }),
+};
+
+// Movimientos de todo el comercio (FID-24), solo dueño.
+const toQuery = (params = {}) => new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
+
+export const transactionsApi = {
+    list: (params) => api(`/transactions?${toQuery(params)}`),
+    exportCsv: (params, filename) => apiDownload(`/transactions/export.csv?${toQuery(params)}`, filename),
 };

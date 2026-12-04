@@ -98,3 +98,34 @@ export { CONSENT_VERSION, CONSENT_UPDATED_AT, consentLabel, buildPrivacyPolicy }
 
 /** Código corto de la tarjeta (primeros 8 caracteres del id), el que se ve bajo el QR del pase. */
 export const cardShortCode = (cardId) => String(cardId).replace(/-/g, '').slice(0, 8).toUpperCase();
+
+// ── Historial de movimientos (FID-24) ─────────────────────────────────
+
+/** Desde dónde se hizo un movimiento. */
+export const TRANSACTION_ORIGINS = Object.freeze({
+    SCANNER_QR: 'escaner_qr',
+    SCANNER_CODE: 'escaner_codigo',
+    SCANNER_SEARCH: 'escaner_busqueda',
+    CUSTOMERS: 'clientes',
+    SYSTEM: 'sistema',
+});
+
+export const TRANSACTION_ORIGIN_LABELS = Object.freeze({
+    escaner_qr: 'Escáner (QR)',
+    escaner_codigo: 'Escáner (código)',
+    escaner_busqueda: 'Escáner (búsqueda)',
+    clientes: 'Clientes',
+    sistema: 'Sistema',
+});
+
+export const TRANSACTION_TYPE_LABELS = Object.freeze({
+    stamp: 'Sello',
+    redemption: 'Canje',
+    expiration: 'Vencimiento',
+    adjustment: 'Ajuste',
+});
+
+const _timeFormatter = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true });
+
+/** Hora en Colombia: "3:42 p. m." */
+export const formatTime = (value) => _timeFormatter.format(new Date(value));

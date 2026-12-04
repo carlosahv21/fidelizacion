@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Gift, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
+import { Check, Copy, Gift, History, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
 import {
     DEFAULT_CUSTOMER_PAGE_SIZE,
     ROLES,
@@ -18,6 +18,7 @@ import { CardPreview } from '@/components/program/card-preview';
 import { CustomerFormDialog } from '@/components/customers/customer-form-dialog';
 import { useCardShare } from '@/components/customers/use-card-share';
 import { StampDialog } from '@/components/stamps/stamp-dialog';
+import { TransactionsDialog } from '@/components/transactions/transactions-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -70,6 +71,7 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
     const share = useCardShare(customer, merchant.name);
     const card = customer.card;
     const [stamping, setStamping] = useState(false);
+    const [history, setHistory] = useState(false);
 
     return (
         <Card>
@@ -143,6 +145,9 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                                 )}
                                 {share.copied ? 'Enlace copiado' : 'Copiar enlace de Wallet'}
                             </Button>
+                            <Button type="button" variant="ghost" onClick={() => setHistory(true)}>
+                                <History aria-hidden /> Ver movimientos
+                            </Button>
                         </div>
                     </>
                 ) : (
@@ -150,6 +155,7 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                 )}
             </CardContent>
             {card && <StampDialog cardId={card.id} merchant={merchant} open={stamping} onOpenChange={setStamping} onChanged={onChanged} />}
+            {card && <TransactionsDialog cardId={card.id} customerName={customer.name} open={history} onOpenChange={setHistory} />}
         </Card>
     );
 }

@@ -11,6 +11,7 @@ import {
     Megaphone,
     Printer,
     ScanLine,
+    History,
     Settings,
     Trash2,
     UserRound,
@@ -35,10 +36,11 @@ const MAIN_NAV = [
     { label: 'Material promocional', icon: Printer, href: '/panel/material' },
 ];
 
-// Equipo (FID-13), Configuración (FID-12) y Papelera (FID-28) son solo del dueño: al empleado no se le muestran.
+// Movimientos (FID-24), Equipo (FID-13), Configuración (FID-12) y Papelera (FID-28) son solo del dueño: al empleado no se le muestran.
 const secondaryNav = (role) =>
     role === ROLES.OWNER
         ? [
+              { label: 'Movimientos', icon: History, href: '/panel/movimientos' },
               { label: 'Equipo', icon: UserRound, href: '/panel/equipo' },
               { label: 'Configuración', icon: Settings, href: '/panel/configuracion' },
               { label: 'Papelera', icon: Trash2, href: '/panel/papelera' },
