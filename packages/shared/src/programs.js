@@ -160,6 +160,15 @@ export const programSchema = z.object({
         .max(CONDITIONS_MAX, `Las condiciones pueden tener hasta ${CONDITIONS_MAX} caracteres`)
         .nullish()
         .transform((v) => v || null),
+}).superRefine((data, ctx) => {
+    // No tiene sentido dar en un día más sellos de los que pide el premio.
+    if (data.stampMode === STAMP_MODES.PURCHASE && data.maxStampsPerDay > data.stampsRequired) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['maxStampsPerDay'],
+            message: `No puede ser mayor que los sellos del premio (${data.stampsRequired})`,
+        });
+    }
 }).transform((data) =>
     // Por visita siempre es 1 sello al día, diga lo que diga el formulario.
     data.stampMode === STAMP_MODES.VISIT ? { ...data, maxStampsPerDay: 1 } : data

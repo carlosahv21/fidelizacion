@@ -141,6 +141,9 @@ function Stepper({ id, value, min, max, onChange, register, label }) {
 
 /** Reglas de fidelización (FID-15): cómo se gana cada sello y cuándo vence el premio. */
 function RulesCard({ values, register, setValue, errors }) {
+    const required = Number(values.stampsRequired) || STAMPS_MIN;
+    // El máximo diario nunca pasa de los sellos que pide el premio.
+    const perDayMax = Math.min(DAILY_STAMPS_MAX, required);
     const isPurchase = values.stampMode === STAMP_MODES.PURCHASE;
     const perDay = Number(values.maxStampsPerDay) || DAILY_STAMPS_MIN;
     const hasExpiry = values.rewardExpiryDays !== null && values.rewardExpiryDays !== undefined;
@@ -149,10 +152,12 @@ function RulesCard({ values, register, setValue, errors }) {
     const setMode = (mode) => {
         setValue('stampMode', mode, { shouldDirty: true });
         const { maxStampsPerDay } = defaultRulesFor(mode);
-        if (mode === STAMP_MODES.VISIT || perDay <= 1) setValue('maxStampsPerDay', maxStampsPerDay, { shouldDirty: true, shouldValidate: true });
+        if (mode === STAMP_MODES.VISIT || perDay <= 1) {
+            setValue('maxStampsPerDay', Math.min(maxStampsPerDay, required), { shouldDirty: true, shouldValidate: true });
+        }
     };
     const setPerDay = (n) =>
-        setValue('maxStampsPerDay', Math.min(DAILY_STAMPS_MAX, Math.max(DAILY_STAMPS_MIN, n)), { shouldDirty: true, shouldValidate: true });
+        setValue('maxStampsPerDay', Math.min(perDayMax, Math.max(DAILY_STAMPS_MIN, n)), { shouldDirty: true, shouldValidate: true });
 
     return (
         <Card>
@@ -189,7 +194,7 @@ function RulesCard({ values, register, setValue, errors }) {
                 {isPurchase ? (
                     <div className="grid gap-2">
                         <Label htmlFor="maxStampsPerDay">Máximo de sellos por día</Label>
-                        <Stepper id="maxStampsPerDay" label="sellos por día" value={perDay} min={DAILY_STAMPS_MIN} max={DAILY_STAMPS_MAX} onChange={setPerDay} register={register} />
+                        <Stepper id="maxStampsPerDay" label="sellos por día" value={perDay} min={DAILY_STAMPS_MIN} max={perDayMax} onChange={setPerDay} register={register} />
                         <p className="text-xs text-muted-foreground">Por cliente. Evita que se den sellos de más por error.</p>
                         {errors.maxStampsPerDay && <p className="text-sm text-destructive">{errors.maxStampsPerDay.message}</p>}
                     </div>
@@ -277,6 +282,9 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
         const next = Math.min(STAMPS_MAX, Math.max(STAMPS_MIN, n));
         setValue('stampsRequired', next, { shouldDirty: true, shouldValidate: true });
         setFilled((f) => Math.min(f, next));
+        if (Number(values.maxStampsPerDay) > next) {
+            setValue('maxStampsPerDay', next, { shouldDirty: true, shouldValidate: true });
+        }
     };
 
     const onSubmit = async (data) => {
@@ -383,7 +391,7 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                                                 // Cada plantilla sugiere cómo se dan los sellos (FID-15).
                                                 const rules = defaultRulesFor(t.stampMode);
                                                 setValue('stampMode', rules.stampMode, { shouldDirty: true });
-                                                setValue('maxStampsPerDay', rules.maxStampsPerDay, { shouldDirty: true, shouldValidate: true });
+                                                setValue('maxStampsPerDay', Math.min(rules.maxStampsPerDay, required), { shouldDirty: true, shouldValidate: true });
                                             }}
                                             className={cn(
                                                 'rounded-full border px-3 py-1.5 text-sm font-medium transition',

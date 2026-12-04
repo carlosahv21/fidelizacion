@@ -44,7 +44,7 @@ export function CardPreview({ merchant, values, filled }) {
                 <div>
                     <div className="opacity-75">Sellos</div>
                     <div className="text-base font-bold">
-                        {shown} de {required || '—'}
+                        {required > 0 && shown >= required ? '¡Premio listo!' : `${shown} de ${required || '—'}`}
                     </div>
                 </div>
                 <div>

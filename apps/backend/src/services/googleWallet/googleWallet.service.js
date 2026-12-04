@@ -25,9 +25,11 @@ const objectIdFor = (issuerId, cardId) => `${issuerId}.${cardId}`;
 /** Código corto legible que acompaña al QR (primeros 8 caracteres del id). */
 const shortCode = (cardId) => cardId.slice(0, 8).toUpperCase();
 
+// Google no deja personalizar el texto de la notificación push, así que el
+// frente del pase dice "¡Premio listo!" cuando la tarjeta está completa (FID-15).
 const stampsBalance = (current, required) => ({
     label: 'Sellos',
-    balance: { string: `${current} de ${required}` },
+    balance: { string: current >= required ? '¡Premio listo!' : `${current} de ${required}` },
 });
 
 /**
