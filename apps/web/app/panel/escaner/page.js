@@ -92,12 +92,13 @@ export default function ScannerPage() {
     const [lookup, setLookup] = useState({ loading: false, error: null, result: null });
     const [cameraKey, setCameraKey] = useState(0);
 
-    const find = useCallback(async (value) => {
-        setLookup({ loading: true, error: null, result: null });
+    // origin (FID-24): cómo se encontró la tarjeta, para el historial.
+    const find = useCallback(async (value, origin) => {
+        setLookup({ loading: true, error: null, result: null, origin });
         try {
-            setLookup({ loading: false, error: null, result: await cardsApi.lookup(value) });
+            setLookup({ loading: false, error: null, result: await cardsApi.lookup(value), origin });
         } catch (err) {
-            setLookup({ loading: false, error: err.message, result: null });
+            setLookup({ loading: false, error: err.message, result: null, origin });
         }
     }, []);
 
@@ -109,7 +110,7 @@ export default function ScannerPage() {
 
     const submitCode = (e) => {
         e.preventDefault();
-        if (code.trim()) find(code);
+        if (code.trim()) find(code, 'escaner_codigo');
     };
 
     // La cámara se apaga mientras se busca o se atiende a un cliente.
@@ -132,7 +133,7 @@ export default function ScannerPage() {
                     </CardHeader>
                     <CardContent className="grid gap-5">
                         <div className="relative mx-auto w-full max-w-sm">
-                            <QrCamera key={cameraKey} active={cameraActive} onDetect={find} />
+                            <QrCamera key={cameraKey} active={cameraActive} onDetect={(value) => find(value, 'escaner_qr')} />
                             {!cameraActive && (
                                 <div className="absolute inset-0 grid place-items-center rounded-2xl bg-navy/80">
                                     <Button type="button" onClick={next}>
@@ -165,7 +166,7 @@ export default function ScannerPage() {
                             <p className="text-xs text-muted-foreground">Son los 8 caracteres que aparecen debajo del QR en la tarjeta.</p>
                         </form>
 
-                        <CustomerSearch onPick={find} disabled={lookup.loading} />
+                        <CustomerSearch onPick={(cardId) => find(cardId, 'escaner_busqueda')} disabled={lookup.loading} />
                     </CardContent>
                 </Card>
 
@@ -188,6 +189,7 @@ export default function ScannerPage() {
                             <StampPanel
                                 key={lookup.result.card.id}
                                 result={lookup.result}
+                                origin={lookup.origin}
                                 onRefresh={(result) => setLookup((l) => ({ ...l, result }))}
                             />
                             <Button type="button" variant="outline" onClick={next}>

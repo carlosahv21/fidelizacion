@@ -29,8 +29,9 @@ function useCountdown(deadline) {
 /**
  * Dar sellos a la tarjeta encontrada (FID-22). Se usa en el Escáner y en Clientes.
  * `result`: respuesta de /cards/lookup. `onRefresh(next)`: tarjeta actualizada tras sellar o deshacer.
+ * `origin` (FID-24): desde dónde se hace (escaner_qr, escaner_codigo, escaner_busqueda, clientes).
  */
-export function StampPanel({ result, onRefresh }) {
+export function StampPanel({ result, onRefresh, origin }) {
     const { card, customer, program, today, state } = result;
     const isPurchase = program.stampMode === STAMP_MODES.PURCHASE;
     const [quantity, setQuantity] = useState(1);
@@ -63,7 +64,7 @@ export function StampPanel({ result, onRefresh }) {
         setUndone(null);
         setBusy('stamp');
         try {
-            const res = await cardsApi.stamp(card.id, isPurchase ? qty : 1);
+            const res = await cardsApi.stamp(card.id, isPurchase ? qty : 1, origin);
             if (navigator.vibrate) navigator.vibrate(res.completed ? [80, 60, 160] : 100);
             setLast({
                 ...res,
@@ -86,7 +87,7 @@ export function StampPanel({ result, onRefresh }) {
         setRedeemUndone(false);
         setBusy('redeem');
         try {
-            const res = await cardsApi.redeem(card.id, card.cycle);
+            const res = await cardsApi.redeem(card.id, card.cycle, origin);
             if (navigator.vibrate) navigator.vibrate([80, 60, 160]);
             setRedeemed({ ...res, deadline: deadlineOf(res) });
             setLast(null);
