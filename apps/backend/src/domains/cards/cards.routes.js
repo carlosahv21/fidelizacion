@@ -6,6 +6,7 @@ import { requireUuidParam } from '#shared/utils/params.js';
 import { listCards, findCardById, addStamps } from './cards.repository.js';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
+import { lookupCard } from './scan.service.js';
 
 const router = Router();
 const NOT_FOUND = 'Tarjeta no encontrada';
@@ -27,6 +28,11 @@ function parseQuantity(value) {
 router.get('/', asyncHandler(async (req, res) => {
     const cards = await listCards(req.merchantId);
     ApiResponse.success(res, 200, 'Tarjetas del comercio', cards);
+}));
+
+// FID-21: escáner de caja. ?code= uuid del QR o código corto de 8 caracteres.
+router.get('/lookup', asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Tarjeta', await lookupCard(req.merchantId, req.query.code));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

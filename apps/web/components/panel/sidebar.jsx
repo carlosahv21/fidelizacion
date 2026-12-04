@@ -26,7 +26,7 @@ import { SoonBadge } from '@/components/ui/soon-badge';
 // Secciones del mockup 1a. Sin href = aún no existe (chip "Pronto").
 const MAIN_NAV = [
     { label: 'Inicio', icon: House, href: '/panel' },
-    { label: 'Escáner', icon: ScanLine },
+    { label: 'Escáner', icon: ScanLine, href: '/panel/escaner' },
     { label: 'Programas', icon: Layers, href: '/panel/programas' },
     { label: 'Clientes', icon: Users, href: '/panel/clientes' },
     { label: 'Recompensas', icon: Gift },
