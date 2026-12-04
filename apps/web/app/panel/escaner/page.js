@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { usePanelSession } from '@/lib/session-context';
 import { QrCamera } from '@/components/scanner/qr-camera';
 import { ScanResult } from '@/components/scanner/scan-result';
+import { StampPanel } from '@/components/stamps/stamp-panel';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -184,7 +185,12 @@ export default function ScannerPage() {
                     )}
                     {lookup.result && (
                         <ScanResult result={lookup.result} merchant={merchant}>
-                            <Button type="button" variant="navy" onClick={next}>
+                            <StampPanel
+                                key={lookup.result.card.id}
+                                result={lookup.result}
+                                onRefresh={(result) => setLookup((l) => ({ ...l, result }))}
+                            />
+                            <Button type="button" variant="outline" onClick={next}>
                                 <ScanLine aria-hidden /> Escanear siguiente
                             </Button>
                         </ScanResult>

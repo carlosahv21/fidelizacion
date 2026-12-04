@@ -70,13 +70,22 @@ export function setCardGoogleObjectId(merchantId, cardId, objectId) {
 
 /** Sellos que recibió la tarjeta hoy (día calendario en hora de Colombia). */
 export async function stampsGivenToday(cardId, trx = knex) {
+    // Sellos del día menos los deshechos (FID-22: ajustes negativos que apuntan a un sello).
     const row = await trx('card_transactions')
-        .where({ card_id: cardId, type: TRANSACTION_TYPES.STAMP })
+        .where({ card_id: cardId })
+        .where(function stampsOrUndos() {
+            this.where('type', TRANSACTION_TYPES.STAMP).orWhere(function undo() {
+                this.where('type', TRANSACTION_TYPES.ADJUSTMENT).whereNotNull('reverses_transaction_id');
+            });
+        })
         .where('created_at', '>=', trx.raw("date_trunc('day', now() AT TIME ZONE ?) AT TIME ZONE ?", [APP_TIMEZONE, APP_TIMEZONE]))
         .sum('quantity as total')
         .first();
-    return Number(row?.total ?? 0);
+    return Math.max(0, Number(row?.total ?? 0));
 }
+
+/** Minutos que tiene el equipo para deshacer un sello (FID-22). */
+export const UNDO_WINDOW_MINUTES = 5;
 
 /**
  * Suma sellos a una tarjeta y registra el movimiento, en una transacción.
@@ -154,15 +163,19 @@ export function addStamps(merchantId, cardId, quantity, userId = null) {
             })
             .returning(['reward_expires_at']);
 
-        await trx('card_transactions').insert({
-            merchant_id: merchantId,
-            card_id: cardId,
-            type: TRANSACTION_TYPES.STAMP,
-            quantity: added,
-            user_id: userId,
-        });
+        const [transaction] = await trx('card_transactions')
+            .insert({
+                merchant_id: merchantId,
+                card_id: cardId,
+                type: TRANSACTION_TYPES.STAMP,
+                quantity: added,
+                user_id: userId,
+            })
+            .returning(['id', 'created_at']);
 
         return {
+            transactionId: transaction.id,
+            undoableUntil: new Date(new Date(transaction.created_at).getTime() + UNDO_WINDOW_MINUTES * 60_000),
             cardId,
             added,
             currentStamps,
@@ -308,4 +321,81 @@ export function findCardForScan(merchantId, cardId) {
             'p.reward_expiry_days',
             'p.conditions'
         );
+}
+
+// ── Deshacer un sello (FID-22) ────────────────────────────────────────
+
+/**
+ * Deshace un sello dentro de los 5 minutos: ajuste negativo vinculado al sello
+ * (nada se borra). Si ese sello había completado la tarjeta, ya no lo está.
+ * @param {{ id: string, role: string }} user  quien deshace: el que selló o el dueño
+ */
+export function undoStamp(merchantId, cardId, transactionId, user, { isOwner }) {
+    return knex
+        .transaction(async (trx) => {
+            const card = await scoped('cards', merchantId, trx)
+                .where({ id: cardId })
+                .forUpdate()
+                .first('id', 'program_id', 'current_stamps', 'completed_at');
+            if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+
+            const stamp = await scoped('card_transactions', merchantId, trx)
+                .where({ id: transactionId, card_id: cardId, type: TRANSACTION_TYPES.STAMP })
+                .first(
+                    'id',
+                    'quantity',
+                    'user_id',
+                    'created_at',
+                    trx.raw(`created_at > now() - interval '${UNDO_WINDOW_MINUTES} minutes' AS undoable`)
+                );
+            if (!stamp) throw new AppError('No encontramos ese sello', 404, 'NOT_FOUND');
+
+            const undone = await scoped('card_transactions', merchantId, trx).where({ reverses_transaction_id: stamp.id }).first('id');
+            if (undone) throw new AppError('Este sello ya se deshizo', 409, 'ALREADY_UNDONE');
+
+            if (!stamp.undoable) {
+                throw new AppError(`Ya pasaron más de ${UNDO_WINDOW_MINUTES} minutos: este sello no se puede deshacer`, 409, 'UNDO_EXPIRED');
+            }
+            if (!isOwner && stamp.user_id !== user.id) {
+                throw new AppError('Solo quien dio el sello o el dueño pueden deshacerlo', 403, 'NOT_ALLOWED');
+            }
+
+            // Si después se canjeó o venció el premio, la tarjeta ya empezó otra vuelta.
+            const later = await scoped('card_transactions', merchantId, trx)
+                .where({ card_id: cardId })
+                .whereIn('type', [TRANSACTION_TYPES.REDEMPTION, TRANSACTION_TYPES.EXPIRATION])
+                .where('created_at', '>', stamp.created_at)
+                .first('id');
+            if (later) throw new AppError('Después de este sello el premio ya se canjeó o venció: no se puede deshacer', 409, 'CARD_CYCLE_CHANGED');
+
+            const remaining = card.current_stamps - stamp.quantity;
+            if (remaining < 0) throw new AppError('La tarjeta no tiene suficientes sellos para deshacer este', 409, 'NOT_ENOUGH_STAMPS');
+
+            const program = await scoped('loyalty_programs', merchantId, trx).where({ id: card.program_id }).first('stamps_required');
+
+            await scoped('cards', merchantId, trx)
+                .where({ id: cardId })
+                .update({
+                    current_stamps: remaining,
+                    ...(card.completed_at && remaining < program.stamps_required ? { completed_at: null, reward_expires_at: null } : {}),
+                    updated_at: trx.fn.now(),
+                });
+
+            await trx('card_transactions').insert({
+                merchant_id: merchantId,
+                card_id: cardId,
+                type: TRANSACTION_TYPES.ADJUSTMENT,
+                quantity: -stamp.quantity,
+                user_id: user.id,
+                note: 'Deshacer sello',
+                reverses_transaction_id: stamp.id,
+            });
+
+            return { cardId, removed: stamp.quantity, currentStamps: remaining, stampsRequired: program.stamps_required };
+        })
+        .catch((err) => {
+            // Dos "deshacer" al mismo tiempo: el índice único deja pasar solo uno.
+            if (err.code === '23505') throw new AppError('Este sello ya se deshizo', 409, 'ALREADY_UNDONE');
+            throw err;
+        });
 }
