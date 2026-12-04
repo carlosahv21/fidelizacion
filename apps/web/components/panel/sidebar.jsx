@@ -31,7 +31,7 @@ const MAIN_NAV = [
     { label: 'Recompensas', icon: Gift },
     { label: 'Analítica', icon: BarChart3 },
     { label: 'Marketing', icon: Megaphone },
-    { label: 'Material promocional', icon: Printer },
+    { label: 'Material promocional', icon: Printer, href: '/panel/material' },
 ];
 
 // Equipo (FID-13) y Configuración (FID-12) son solo del dueño: al empleado no se le muestran.

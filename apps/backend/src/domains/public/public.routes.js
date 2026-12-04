@@ -1,11 +1,14 @@
 // Rutas públicas, sin sesión (FID-14). Nunca exponen datos personales.
 import { Router } from 'express';
 import helmet from 'helmet';
+import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
 import { findProgramDesignById } from '#domains/programs/programs.repository.js';
 import { getBannerFile } from '#services/banner/bannerService.js';
+import { publicLimiter } from '#shared/middlewares/rateLimiter.js';
+import { getPublicRegistration } from '#domains/registration/registration.service.js';
 
 const router = Router();
 
@@ -27,5 +30,10 @@ router.get(
         res.type('png').sendFile(file);
     })
 );
+
+// FID-17: página de registro /r/<code> (el QR del mostrador). Solo datos de vitrina.
+router.get('/r/:code', publicLimiter, asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Registro', await getPublicRegistration(String(req.params.code).toLowerCase()));
+}));
 
 export default router;
