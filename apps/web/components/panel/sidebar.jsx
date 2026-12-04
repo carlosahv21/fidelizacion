@@ -27,7 +27,7 @@ const MAIN_NAV = [
     { label: 'Inicio', icon: House, href: '/panel' },
     { label: 'Escáner', icon: ScanLine },
     { label: 'Programas', icon: Layers, href: '/panel/programas' },
-    { label: 'Clientes', icon: Users },
+    { label: 'Clientes', icon: Users, href: '/panel/clientes' },
     { label: 'Recompensas', icon: Gift },
     { label: 'Analítica', icon: BarChart3 },
     { label: 'Marketing', icon: Megaphone },

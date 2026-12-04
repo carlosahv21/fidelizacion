@@ -50,3 +50,12 @@ export const customerSignupSchema = z.object({
         .refine((v) => v === null || (/^\d{4}-\d{2}-\d{2}$/.test(v) && isPastDate(v)), 'Revisa la fecha de cumpleaños'),
     consent: z.literal(true, { error: 'Para crear tu tarjeta debes aceptar el tratamiento de tus datos' }),
 });
+
+// ── Distribución de la tarjeta (FID-19) ───────────────────────────────
+
+/** Mensaje para enviar la tarjeta por WhatsApp desde el celular del comercio. */
+export const walletShareMessage = ({ customerName, merchantName, saveUrl }) =>
+    `Hola ${String(customerName || '').split(' ')[0]}, esta es tu tarjeta de ${merchantName}. Agrégala a Google Wallet aquí: ${saveUrl}`;
+
+/** Enlace de WhatsApp (wa.me) a un celular colombiano con el mensaje listo. */
+export const whatsappLink = (phone, text) => `https://wa.me/57${phone}?text=${encodeURIComponent(text)}`;

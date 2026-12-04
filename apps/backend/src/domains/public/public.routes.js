@@ -11,6 +11,7 @@ import { publicLimiter, signupLimiter } from '#shared/middlewares/rateLimiter.js
 import { validateBody } from '#shared/middlewares/validate.js';
 import { customerSignupSchema } from '@rebono/shared';
 import { getPublicRegistration, registerCustomer } from '#domains/registration/registration.service.js';
+import { getGoogleSaveUrl } from '#services/googleWallet/googleWallet.service.js';
 
 const router = Router();
 
@@ -38,10 +39,19 @@ router.get('/r/:code', publicLimiter, asyncHandler(async (req, res) => {
     ApiResponse.success(res, 200, 'Registro', await getPublicRegistration(String(req.params.code).toLowerCase()));
 }));
 
-// FID-18: el cliente se registra y recibe su tarjeta.
+// FID-18/19: el cliente se registra y recibe el enlace para guardar su tarjeta en
+// Google Wallet. Si Google falla, la tarjeta igual queda creada: se la envían en caja.
 router.post('/r/:code/registro', signupLimiter, validateBody(customerSignupSchema), asyncHandler(async (req, res) => {
-    const { firstName } = await registerCustomer(String(req.params.code).toLowerCase(), req.body);
-    ApiResponse.success(res, 201, 'Tarjeta creada', { firstName });
+    const { firstName, cardId, merchantId } = await registerCustomer(String(req.params.code).toLowerCase(), req.body);
+
+    let saveUrl = null;
+    try {
+        saveUrl = await getGoogleSaveUrl(merchantId, cardId);
+    } catch (err) {
+        console.error(`[GoogleWallet] No se pudo emitir la tarjeta recién registrada: ${err.message}`);
+    }
+
+    ApiResponse.success(res, 201, 'Tarjeta creada', { firstName, saveUrl });
 }));
 
 export default router;

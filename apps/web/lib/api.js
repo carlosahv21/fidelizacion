@@ -106,3 +106,12 @@ export const publicApi = {
     getRegistration: (code) => api(`/public/r/${encodeURIComponent(code)}`),
     register: (code, values) => api(`/public/r/${encodeURIComponent(code)}/registro`, { method: 'POST', body: values }),
 };
+
+// Clientes y envío de la tarjeta (FID-19).
+export const customersApi = {
+    lookup: (phone) => api(`/customers/lookup?phone=${encodeURIComponent(phone)}`),
+};
+
+export const cardsApi = {
+    googleWalletLink: (cardId) => api(`/cards/${cardId}/google-wallet`, { method: 'POST' }),
+};
