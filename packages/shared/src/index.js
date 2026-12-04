@@ -95,3 +95,6 @@ export {
     whatsappLink,
 } from './customers.js';
 export { CONSENT_VERSION, CONSENT_UPDATED_AT, consentLabel, buildPrivacyPolicy } from './privacy.js';
+
+/** Código corto de la tarjeta (primeros 8 caracteres del id), el que se ve bajo el QR del pase. */
+export const cardShortCode = (cardId) => String(cardId).replace(/-/g, '').slice(0, 8).toUpperCase();

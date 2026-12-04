@@ -122,5 +122,7 @@ export const customersApi = {
 };
 
 export const cardsApi = {
+    /** Escáner (FID-21): uuid del QR o código corto de 8 caracteres. */
+    lookup: (code) => api(`/cards/lookup?code=${encodeURIComponent(code)}`),
     googleWalletLink: (cardId) => api(`/cards/${cardId}/google-wallet`, { method: 'POST' }),
 };

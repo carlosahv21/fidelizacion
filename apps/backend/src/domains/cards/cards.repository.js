@@ -69,7 +69,7 @@ export function setCardGoogleObjectId(merchantId, cardId, objectId) {
 }
 
 /** Sellos que recibió la tarjeta hoy (día calendario en hora de Colombia). */
-async function stampsGivenToday(cardId, trx) {
+export async function stampsGivenToday(cardId, trx = knex) {
     const row = await trx('card_transactions')
         .where({ card_id: cardId, type: TRANSACTION_TYPES.STAMP })
         .where('created_at', '>=', trx.raw("date_trunc('day', now() AT TIME ZONE ?) AT TIME ZONE ?", [APP_TIMEZONE, APP_TIMEZONE]))
@@ -252,4 +252,60 @@ export function expireReward(merchantId, cardId) {
         }
         return true;
     });
+}
+
+// ── Escáner (FID-21) ──────────────────────────────────────────────────
+
+/** Tarjetas del comercio cuyo id empieza por `prefix` (código corto). Máximo 2: basta para saber si es ambiguo. */
+export function findCardIdsByPrefix(merchantId, prefix) {
+    return scoped('cards', merchantId)
+        .whereRaw('id::text LIKE ?', [`${prefix}%`])
+        .limit(2)
+        .pluck('id');
+}
+
+/**
+ * ¿Existe en CUALQUIER comercio una tarjeta con ese id o prefijo? Solo responde
+ * sí o no (para decir "no es de tu comercio"); no devuelve ningún dato de ella.
+ */
+export async function cardExistsInAnyMerchant({ id, prefix }) {
+    const query = knex('cards');
+    if (id) query.where({ id });
+    else query.whereRaw('id::text LIKE ?', [`${prefix}%`]);
+    return Boolean(await query.first(knex.raw('1 as found')));
+}
+
+/** Todo lo que el escáner muestra de una tarjeta del comercio. */
+export function findCardForScan(merchantId, cardId) {
+    return scoped('cards as c', merchantId)
+        .join('customers as cu', function joinCustomer() {
+            this.on('cu.id', 'c.customer_id').andOn('cu.merchant_id', 'c.merchant_id');
+        })
+        .join('loyalty_programs as p', function joinProgram() {
+            this.on('p.id', 'c.program_id').andOn('p.merchant_id', 'c.merchant_id');
+        })
+        .where('c.id', cardId)
+        .first(
+            'c.id',
+            'c.current_stamps',
+            'c.status',
+            'c.completed_at',
+            'c.reward_expires_at',
+            'c.last_stamp_at',
+            'cu.id as customer_id',
+            'cu.name as customer_name',
+            'cu.phone as customer_phone',
+            'cu.deleted_at as customer_deleted_at',
+            'p.is_active as program_active',
+            'p.name as program_name',
+            'p.stamps_required',
+            'p.reward_description',
+            'p.template',
+            'p.background_color',
+            'p.stamp_icon',
+            'p.stamp_mode',
+            'p.max_stamps_per_day',
+            'p.reward_expiry_days',
+            'p.conditions'
+        );
 }

@@ -17,13 +17,13 @@ import {
 import { publicBannerUrl } from '#services/banner/bannerService.js';
 import { findMerchantProfile } from '#domains/merchants/merchants.repository.js';
 import { isPubliclyReachable, publicUrl } from '#services/storage/fileStorage.js';
-import { describeProgramRules, formatShortDate } from '@rebono/shared';
+import { cardShortCode, describeProgramRules, formatShortDate } from '@rebono/shared';
 
 const classIdFor = (issuerId, programId) => `${issuerId}.${programId}`;
 const objectIdFor = (issuerId, cardId) => `${issuerId}.${cardId}`;
 
 /** Código corto legible que acompaña al QR (primeros 8 caracteres del id). */
-const shortCode = (cardId) => cardId.slice(0, 8).toUpperCase();
+const shortCode = cardShortCode;
 
 // Google no deja personalizar el texto de la notificación push, así que el
 // frente del pase dice "¡Premio listo!" cuando la tarjeta está completa (FID-15).
