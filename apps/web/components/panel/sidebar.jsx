@@ -12,6 +12,7 @@ import {
     Printer,
     ScanLine,
     Settings,
+    Trash2,
     UserRound,
     Users,
 } from 'lucide-react';
@@ -34,12 +35,13 @@ const MAIN_NAV = [
     { label: 'Material promocional', icon: Printer, href: '/panel/material' },
 ];
 
-// Equipo (FID-13) y Configuración (FID-12) son solo del dueño: al empleado no se le muestran.
+// Equipo (FID-13), Configuración (FID-12) y Papelera (FID-28) son solo del dueño: al empleado no se le muestran.
 const secondaryNav = (role) =>
     role === ROLES.OWNER
         ? [
               { label: 'Equipo', icon: UserRound, href: '/panel/equipo' },
               { label: 'Configuración', icon: Settings, href: '/panel/configuracion' },
+              { label: 'Papelera', icon: Trash2, href: '/panel/papelera' },
           ]
         : [];
 

@@ -76,7 +76,7 @@ export async function countRecentQrSignups(merchantId, trx = knex) {
 }
 
 export function findCustomerByPhone(merchantId, phone, trx = knex) {
-    return scoped('customers', merchantId, trx).where({ phone }).first('id');
+    return scoped('customers', merchantId, trx).where({ phone }).first('id', 'deleted_at');
 }
 
 /** Crea el cliente (con su constancia de autorización) y su tarjeta en el programa. */

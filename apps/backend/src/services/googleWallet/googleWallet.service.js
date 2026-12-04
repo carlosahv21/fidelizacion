@@ -186,6 +186,7 @@ export async function syncCardToWallet(merchantId, cardId) {
         if (!card?.google_wallet_object_id) return 'skipped';
 
         await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
+            accountName: card.customer_name,
             loyaltyPoints: stampsBalance(card.current_stamps, card.stamps_required),
             ...heroImage(card.program_id, card.current_stamps, card.design_version),
             textModulesData: objectTextModules(card.reward_description, card.reward_expires_at),
@@ -194,6 +195,24 @@ export async function syncCardToWallet(merchantId, cardId) {
     } catch (err) {
         const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
         console.error(`[GoogleWallet] Actualizar la tarjeta falló (${detail})`);
+        return 'failed';
+    }
+}
+
+/**
+ * Activa o desactiva el pase del cliente (FID-28: papelera). INACTIVE lo deja
+ * en el Wallet como "vencido" y sin uso; ACTIVE lo devuelve. Nunca lanza.
+ * @param {'ACTIVE'|'INACTIVE'} state
+ * @param {object} [extra] campos adicionales, p. ej. { accountName } al anonimizar
+ * @returns {Promise<'ok'|'failed'>}
+ */
+export async function setCustomerWalletState(googleObjectId, state, extra = {}) {
+    try {
+        await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(googleObjectId)}`, { state, ...extra });
+        return 'ok';
+    } catch (err) {
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Cambiar el estado del pase a ${state} falló (${detail})`);
         return 'failed';
     }
 }

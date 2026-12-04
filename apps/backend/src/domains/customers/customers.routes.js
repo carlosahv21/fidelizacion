@@ -1,62 +1,91 @@
 import { Router } from 'express';
 import ApiResponse from '#shared/utils/apiResponse.js';
-import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { findCustomerById, listCustomersPage } from './customers.repository.js';
+import { validateBody } from '#shared/middlewares/validate.js';
+import { requireRole } from '#shared/middlewares/authMiddleware.js';
+import {
+    CUSTOMER_FILTERS,
+    CUSTOMER_PAGE_SIZES,
+    CUSTOMER_SORTS,
+    DEFAULT_CUSTOMER_PAGE_SIZE,
+    ROLES,
+    customerCreateSchema,
+    customerUpdateSchema,
+} from '@rebono/shared';
+import { listCustomersPage } from './customers.repository.js';
+import {
+    createCustomer,
+    editCustomer,
+    getTrash,
+    purgeCustomer,
+    restoreFromTrash,
+    toCustomerPayload,
+    trashCustomer,
+} from './customers.service.js';
 
+// Montado en /api/customers. Ver, crear y editar: dueño y empleado. Papelera: solo dueño.
 const router = Router();
-const NOT_FOUND = 'Cliente no encontrado';
+const ownerOnly = requireRole(ROLES.OWNER);
+const customerId = (req) => requireUuidParam(req.params.id, 'Cliente no encontrado');
 
-/** Fila de cliente + tarjeta → lo que ve el panel (lista y búsqueda, FID-19). */
-const toCustomerPayload = (row) => ({
-    id: row.id,
-    name: row.name,
-    phone: row.phone,
-    birthDate: row.birth_date,
-    source: row.source,
-    createdAt: row.created_at,
-    card: row.card_id
-        ? {
-              id: row.card_id,
-              currentStamps: row.current_stamps,
-              stampsRequired: row.stamps_required,
-              status: row.card_status,
-              rewardExpiresAt: row.reward_expires_at,
-              walletLinkCreated: Boolean(row.google_wallet_object_id),
-          }
-        : null,
-});
-
-const PAGE_SIZE_MAX = 50;
-
-/** Entero positivo de la query string, con valor por defecto y tope. */
-const intParam = (value, fallback, max = Infinity) => {
+const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+const positiveInt = (value, fallback) => {
     const n = Number.parseInt(value, 10);
-    return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+    return Number.isInteger(n) && n > 0 ? n : fallback;
 };
 
-// FID-19: lista paginada con búsqueda (nombre o celular), para reenviar la tarjeta.
-// ?q=&page=1&pageSize=20 — dueño y empleado.
+// Lista paginada: ?q=&filter=all|ready|new_month&sort=name|stamps|last_stamp|created_at&dir=asc|desc&page=1&pageSize=10|25|50
 router.get('/', asyncHandler(async (req, res) => {
-    const page = intParam(req.query.page, 1);
-    const pageSize = intParam(req.query.pageSize, 20, PAGE_SIZE_MAX);
-    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '';
+    const params = {
+        q: typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '',
+        filter: pick(req.query.filter, CUSTOMER_FILTERS, 'all'),
+        sort: pick(req.query.sort, CUSTOMER_SORTS, 'created_at'),
+        dir: req.query.dir === 'asc' ? 'asc' : 'desc',
+        page: positiveInt(req.query.page, 1),
+        pageSize: pick(Number(req.query.pageSize), CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_PAGE_SIZE),
+    };
 
-    const { rows, total } = await listCustomersPage(req.merchantId, { q, page, pageSize });
+    const { rows, total } = await listCustomersPage(req.merchantId, params);
     ApiResponse.success(res, 200, 'Clientes del comercio', {
         items: rows.map(toCustomerPayload),
         total,
-        page,
-        pageSize,
+        page: params.page,
+        pageSize: params.pageSize,
     });
 }));
 
-router.get('/:id', asyncHandler(async (req, res) => {
-    const id = requireUuidParam(req.params.id, NOT_FOUND);
-    const customer = await findCustomerById(req.merchantId, id);
-    if (!customer) throw new AppError(NOT_FOUND, 404, 'NOT_FOUND');
-    ApiResponse.success(res, 200, 'Cliente', customer);
+router.post('/', validateBody(customerCreateSchema), asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 201, 'Cliente creado', await createCustomer(req.merchantId, req.user.id, req.body));
+}));
+
+// ── Papelera (solo dueño). Antes de /:id para que "trash" no se lea como id.
+// ?q=&sort=name|stamps|deleted_at&dir=asc|desc&page=1&pageSize=10|25|50
+router.get('/trash', ownerOnly, asyncHandler(async (req, res) => {
+    const params = {
+        q: typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '',
+        sort: pick(req.query.sort, ['name', 'stamps', 'deleted_at'], 'deleted_at'),
+        dir: req.query.dir === 'asc' ? 'asc' : 'desc',
+        page: positiveInt(req.query.page, 1),
+        pageSize: pick(Number(req.query.pageSize), CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_PAGE_SIZE),
+    };
+    ApiResponse.success(res, 200, 'Papelera', await getTrash(req.merchantId, params));
+}));
+
+router.patch('/:id', validateBody(customerUpdateSchema), asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Cliente actualizado', await editCustomer(req.merchantId, customerId(req), req.body));
+}));
+
+router.delete('/:id', ownerOnly, asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Cliente movido a la papelera', await trashCustomer(req.merchantId, customerId(req), req.user.id));
+}));
+
+router.post('/:id/restore', ownerOnly, asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Cliente restaurado', await restoreFromTrash(req.merchantId, customerId(req)));
+}));
+
+router.delete('/:id/permanent', ownerOnly, asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Cliente eliminado definitivamente', await purgeCustomer(req.merchantId, customerId(req)));
 }));
 
 export default router;
