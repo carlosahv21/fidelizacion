@@ -104,4 +104,5 @@ export const registrationApi = {
 // Páginas públicas sin sesión (FID-17/18).
 export const publicApi = {
     getRegistration: (code) => api(`/public/r/${encodeURIComponent(code)}`),
+    register: (code, values) => api(`/public/r/${encodeURIComponent(code)}/registro`, { method: 'POST', body: values }),
 };
