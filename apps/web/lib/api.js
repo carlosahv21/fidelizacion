@@ -109,7 +109,7 @@ export const publicApi = {
 
 // Clientes y envío de la tarjeta (FID-19).
 export const customersApi = {
-    lookup: (phone) => api(`/customers/lookup?phone=${encodeURIComponent(phone)}`),
+    list: () => api('/customers'),
 };
 
 export const cardsApi = {

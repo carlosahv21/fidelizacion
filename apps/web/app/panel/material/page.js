@@ -6,6 +6,7 @@ import { Check, Copy, Download, ExternalLink, FileText, Loader2, RefreshCw } fro
 import { ROLES } from '@rebono/shared';
 import { programsApi, registrationApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { copyText } from '@/lib/clipboard';
 import { usePanelSession } from '@/lib/session-context';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -102,7 +103,7 @@ export default function MaterialPage() {
 
     const copy = async () => {
         try {
-            await navigator.clipboard.writeText(link.url);
+            await copyText(link.url);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
