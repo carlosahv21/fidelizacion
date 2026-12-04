@@ -17,6 +17,7 @@ import {
 import { publicBannerUrl } from '#services/banner/bannerService.js';
 import { findMerchantProfile } from '#domains/merchants/merchants.repository.js';
 import { isPubliclyReachable, publicUrl } from '#services/storage/fileStorage.js';
+import { describeProgramRules, formatShortDate } from '@rebono/shared';
 
 const classIdFor = (issuerId, programId) => `${issuerId}.${programId}`;
 const objectIdFor = (issuerId, cardId) => `${issuerId}.${cardId}`;
@@ -48,6 +49,26 @@ function heroImage(programId, filled, designVersion) {
         : {};
 }
 
+/** "Condiciones" de la plantilla (FID-15): reglas del programa + texto del dueño. */
+function classTextModules(program) {
+    const body = describeProgramRules({
+        stampMode: program.stamp_mode,
+        maxStampsPerDay: program.max_stamps_per_day,
+        rewardExpiryDays: program.reward_expiry_days,
+        conditions: program.conditions,
+    }).join('\n');
+    return [{ id: 'conditions', header: 'Condiciones', body }];
+}
+
+/** Premio de la tarjeta y, si ya lo ganó y vence, hasta cuándo puede reclamarlo. */
+function objectTextModules(rewardDescription, rewardExpiresAt) {
+    const modules = [{ id: 'reward', header: 'Premio', body: rewardDescription }];
+    if (rewardExpiresAt) {
+        modules.push({ id: 'reward_expiry', header: 'Premio disponible hasta', body: formatShortDate(rewardExpiresAt) });
+    }
+    return modules;
+}
+
 const programLogo = (uri, merchantName) => ({
     sourceUri: { uri },
     contentDescription: { defaultValue: { language: 'es', value: `Logo de ${merchantName}` } },
@@ -64,6 +85,7 @@ function buildLoyaltyClass(card, { issuerId, defaultLogoUrl }) {
         ),
         hexBackgroundColor: card.background_color,
         ...heroImage(card.program_id, 0, card.design_version),
+        textModulesData: classTextModules(card),
         countryCode: 'CO',
         reviewStatus: 'UNDER_REVIEW',
     };
@@ -78,9 +100,7 @@ function buildLoyaltyObject(card, classId, { issuerId }) {
         accountId: shortCode(card.id),
         loyaltyPoints: stampsBalance(card.current_stamps, card.stamps_required),
         ...heroImage(card.program_id, card.current_stamps, card.design_version),
-        textModulesData: [
-            { id: 'reward', header: 'Premio', body: card.reward_description },
-        ],
+        textModulesData: objectTextModules(card.reward_description, card.reward_expires_at),
         barcode: {
             type: 'QR_CODE',
             value: card.id,
@@ -122,6 +142,7 @@ async function ensureLoyaltyObject(merchantId, card, classId, config) {
         // Ya existía: lo dejamos al día con los sellos actuales.
         await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(body.id)}`, {
             loyaltyPoints: body.loyaltyPoints,
+            textModulesData: body.textModulesData,
             ...(body.heroImage ? { heroImage: body.heroImage } : {}),
         });
     }
@@ -153,25 +174,24 @@ export async function getGoogleSaveUrl(merchantId, cardId) {
 }
 
 /**
- * Lleva el saldo de sellos de la tarjeta a Google. Nunca lanza: el sello ya
- * quedó guardado en la base, así que solo informa el resultado.
- * @returns {'ok'|'failed'|'skipped'}
+ * Deja la tarjeta de Google igual que en la base: sellos, banner y el premio con
+ * su fecha límite (FID-15). Nunca lanza: el cambio ya quedó guardado en la base.
+ * @returns {Promise<'ok'|'failed'|'skipped'>}
  */
-export async function syncCardStamps({ googleObjectId, currentStamps, stampsRequired, programId, designVersion }) {
-    if (!googleObjectId) return 'skipped';
-
+export async function syncCardToWallet(merchantId, cardId) {
     try {
-        await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(googleObjectId)}`, {
-            loyaltyPoints: stampsBalance(currentStamps, stampsRequired),
-            ...(programId ? heroImage(programId, currentStamps, designVersion) : {}),
+        const card = await findCardForWallet(merchantId, cardId);
+        if (!card?.google_wallet_object_id) return 'skipped';
+
+        await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
+            loyaltyPoints: stampsBalance(card.current_stamps, card.stamps_required),
+            ...heroImage(card.program_id, card.current_stamps, card.design_version),
+            textModulesData: objectTextModules(card.reward_description, card.reward_expires_at),
         });
         return 'ok';
     } catch (err) {
-        if (err instanceof GoogleWalletApiError) {
-            console.error(`[GoogleWallet] Actualizar sellos falló (HTTP ${err.status}): ${err.message}`);
-        } else {
-            console.error(`[GoogleWallet] Actualizar sellos falló: ${err.message}`);
-        }
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Actualizar la tarjeta falló (${detail})`);
         return 'failed';
     }
 }
@@ -209,7 +229,7 @@ export async function syncMerchantClasses(merchantId) {
 
 /**
  * Tras editar el programa (FID-14): actualiza la plantilla en Google y todas las
- * tarjetas ya emitidas (nombre, color, banner y "x de N"). Nunca lanza.
+ * tarjetas ya emitidas (nombre, color, banner, "x de N", premio y condiciones). Nunca lanza.
  * @returns {Promise<'ok'|'failed'|'skipped'>}
  */
 export async function syncProgramToWallet(merchantId, programId) {
@@ -226,6 +246,7 @@ export async function syncProgramToWallet(merchantId, programId) {
             hexBackgroundColor: program.background_color,
             programLogo: programLogo(resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl), merchant.name),
             ...heroImage(program.id, 0, program.design_version),
+            textModulesData: classTextModules(program),
             reviewStatus: 'UNDER_REVIEW',
         });
 
@@ -237,6 +258,7 @@ export async function syncProgramToWallet(merchantId, programId) {
                 await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
                     loyaltyPoints: stampsBalance(current, program.stamps_required),
                     ...heroImage(program.id, current, program.design_version),
+                    textModulesData: objectTextModules(program.reward_description, card.reward_expires_at),
                 });
             } catch (err) {
                 failures += 1;

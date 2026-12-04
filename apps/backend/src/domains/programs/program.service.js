@@ -1,8 +1,11 @@
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
 import { syncProgramToWallet } from '#services/googleWallet/googleWallet.service.js';
+import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
 import {
     findActiveProgram,
+    completeCardsReachingGoal,
+    countPendingRewards,
     findProgram,
     insertProgram,
     maxStampsInProgram,
@@ -19,6 +22,10 @@ export const toProgramPayload = (row) =>
         backgroundColor: row.background_color,
         stampIcon: row.stamp_icon,
         designVersion: row.design_version,
+        stampMode: row.stamp_mode,
+        maxStampsPerDay: row.max_stamps_per_day,
+        rewardExpiryDays: row.reward_expiry_days,
+        conditions: row.conditions,
         inGoogleWallet: Boolean(row.google_wallet_class_id),
     };
 
@@ -51,6 +58,7 @@ const DESIGN_FIELDS = [
 ];
 
 export async function editProgram(merchantId, programId, data) {
+    let completedNow = [];
     await knex.transaction(async (trx) => {
         const current = await findProgram(merchantId, programId, trx);
         if (!current) throw new AppError('Programa no encontrado', 404, 'NOT_FOUND');
@@ -64,10 +72,26 @@ export async function editProgram(merchantId, programId, data) {
             );
         }
 
+        // Subir la meta le quitaría el premio ya ganado a quien completó la tarjeta.
+        if (data.stampsRequired > current.stamps_required) {
+            const pending = await countPendingRewards(merchantId, programId, trx);
+            if (pending > 0) {
+                throw new AppError(
+                    `${pending === 1 ? 'Hay 1 cliente' : `Hay ${pending} clientes`} con el premio pendiente de reclamar: podrás subir los sellos cuando lo reclamen o venza`,
+                    409,
+                    'REWARDS_PENDING'
+                );
+            }
+        }
+
+        // Las reglas nuevas aplican desde ahora: los sellos y los plazos de premios
+        // ya ganados no cambian.
         const bumpDesign = DESIGN_FIELDS.some(([col, key]) => String(current[col]).toUpperCase() !== String(data[key]).toUpperCase());
         await updateProgram(merchantId, programId, data, { bumpDesign }, trx);
+        completedNow = await completeCardsReachingGoal(merchantId, programId, trx);
     });
 
     const walletSync = await syncProgramToWallet(merchantId, programId);
+    for (const cardId of completedNow) await notifyRewardReady(merchantId, cardId);
     return { program: toProgramPayload(await findProgram(merchantId, programId)), walletSync };
 }

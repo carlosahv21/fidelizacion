@@ -10,6 +10,10 @@ const PROGRAM_COLUMNS = [
     'background_color',
     'stamp_icon',
     'design_version',
+    'stamp_mode',
+    'max_stamps_per_day',
+    'reward_expiry_days',
+    'conditions',
     'logo_url',
     'is_active',
     'google_wallet_class_id',
@@ -45,6 +49,10 @@ const toRow = (data) => ({
     template: data.template,
     background_color: data.backgroundColor,
     stamp_icon: data.stampIcon,
+    stamp_mode: data.stampMode,
+    max_stamps_per_day: data.maxStampsPerDay,
+    reward_expiry_days: data.rewardExpiryDays,
+    conditions: data.conditions,
 });
 
 export async function insertProgram(merchantId, data) {
@@ -70,12 +78,43 @@ export async function maxStampsInProgram(merchantId, programId, trx = knex) {
     return Number(row?.max ?? 0);
 }
 
+/** Clientes con el premio ganado y sin reclamar (FID-15). */
+export async function countPendingRewards(merchantId, programId, trx = knex) {
+    const row = await scoped('cards', merchantId, trx)
+        .where({ program_id: programId })
+        .whereNotNull('completed_at')
+        .count('* as total')
+        .first();
+    return Number(row?.total ?? 0);
+}
+
+/**
+ * Tras bajar la meta, las tarjetas que ya la alcanzan quedan completas: empieza
+ * el plazo del premio. Devuelve sus ids para notificar a esos clientes.
+ */
+export async function completeCardsReachingGoal(merchantId, programId, trx = knex) {
+    const program = await findProgram(merchantId, programId, trx);
+    const rows = await scoped('cards', merchantId, trx)
+        .where({ program_id: programId })
+        .whereNull('completed_at')
+        .where('current_stamps', '>=', program.stamps_required)
+        .update({
+            completed_at: trx.fn.now(),
+            reward_expires_at: program.reward_expiry_days
+                ? trx.raw('now() + make_interval(days => ?)', [program.reward_expiry_days])
+                : null,
+            updated_at: trx.fn.now(),
+        })
+        .returning('id');
+    return rows.map((r) => r.id);
+}
+
 /** Tarjetas del programa ya emitidas en Google Wallet. */
 export function listProgramWalletCards(merchantId, programId) {
     return scoped('cards', merchantId)
         .where({ program_id: programId })
         .whereNotNull('google_wallet_object_id')
-        .select('id', 'current_stamps', 'google_wallet_object_id');
+        .select('id', 'current_stamps', 'reward_expires_at', 'google_wallet_object_id');
 }
 
 /** Para el banner público: solo datos de diseño, nada personal ni del comercio. */

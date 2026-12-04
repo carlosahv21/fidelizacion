@@ -10,7 +10,7 @@ export const STAMPS_MAX = 20;
 export const STAMP_ICONS = Object.freeze([
     { id: 'taza', label: 'Taza', path: 'M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M16 10h1.5a2.5 2.5 0 0 1 0 5H16 M8 3v3 M12 3v3' },
     { id: 'tijera', label: 'Tijera', path: 'M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M8.5 8.5L20 20 M8.5 15.5L20 4' },
-    { id: 'unas', label: 'Uñas', path: 'M10 3h4v4h-4z M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z M10 12h4' },
+    { id: 'unas', stampMode: 'visit', label: 'Uñas', path: 'M10 3h4v4h-4z M7 7h10v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z M10 12h4' },
     { id: 'pan', label: 'Pan', path: 'M4 12a4 4 0 0 1 2-7h12a4 4 0 0 1 2 7v7H4z M9 11v4 M15 11v4' },
     { id: 'plato', label: 'Plato', path: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0 M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0' },
     { id: 'estrella', label: 'Estrella', path: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z' },
@@ -22,13 +22,76 @@ export const STAMP_ICON_IDS = STAMP_ICONS.map((i) => i.id);
 
 // Plantillas por tipo de negocio. pattern = textura de fondo del banner.
 export const PROGRAM_TEMPLATES = Object.freeze([
-    { id: 'cafeteria', label: 'Cafetería', backgroundColor: '#4A2C1D', stampIcon: 'taza', pattern: 'dots', defaultName: 'Tarjeta cafetera', defaultReward: 'Un café gratis', defaultStamps: 10 },
-    { id: 'restaurante', label: 'Restaurante', backgroundColor: '#9A2E1C', stampIcon: 'plato', pattern: 'stripes', defaultName: 'Cliente frecuente', defaultReward: 'Un almuerzo gratis', defaultStamps: 8 },
-    { id: 'panaderia', label: 'Panadería', backgroundColor: '#A0621A', stampIcon: 'pan', pattern: 'waves', defaultName: 'Club del pan', defaultReward: 'Un pan gratis', defaultStamps: 10 },
-    { id: 'barberia', label: 'Barbería', backgroundColor: '#16173D', stampIcon: 'tijera', pattern: 'diagonal', defaultName: 'Corte fiel', defaultReward: 'Un corte gratis', defaultStamps: 6 },
+    { id: 'cafeteria', stampMode: 'purchase', label: 'Cafetería', backgroundColor: '#4A2C1D', stampIcon: 'taza', pattern: 'dots', defaultName: 'Tarjeta cafetera', defaultReward: 'Un café gratis', defaultStamps: 10 },
+    { id: 'restaurante', stampMode: 'purchase', label: 'Restaurante', backgroundColor: '#9A2E1C', stampIcon: 'plato', pattern: 'stripes', defaultName: 'Cliente frecuente', defaultReward: 'Un almuerzo gratis', defaultStamps: 8 },
+    { id: 'panaderia', stampMode: 'purchase', label: 'Panadería', backgroundColor: '#A0621A', stampIcon: 'pan', pattern: 'waves', defaultName: 'Club del pan', defaultReward: 'Un pan gratis', defaultStamps: 10 },
+    { id: 'barberia', stampMode: 'visit', label: 'Barbería', backgroundColor: '#16173D', stampIcon: 'tijera', pattern: 'diagonal', defaultName: 'Corte fiel', defaultReward: 'Un corte gratis', defaultStamps: 6 },
     { id: 'unas', label: 'Uñas y peluquería', backgroundColor: '#C2185B', stampIcon: 'unas', pattern: 'circles', defaultName: 'Manos felices', defaultReward: 'Un manicure gratis', defaultStamps: 6 },
-    { id: 'generica', label: 'Genérica', backgroundColor: '#6A4CE0', stampIcon: 'estrella', pattern: 'grid', defaultName: 'Tarjeta de sellos', defaultReward: 'Un premio sorpresa', defaultStamps: 10 },
+    { id: 'generica', stampMode: 'visit', label: 'Genérica', backgroundColor: '#6A4CE0', stampIcon: 'estrella', pattern: 'grid', defaultName: 'Tarjeta de sellos', defaultReward: 'Un premio sorpresa', defaultStamps: 10 },
 ]);
+
+// ── Reglas de fidelización (FID-15) ──────────────────────────────────
+
+/** Zona horaria del negocio: el "día" del límite diario y las fechas que ve el cliente. */
+export const APP_TIMEZONE = 'America/Bogota';
+
+export const STAMP_MODES = Object.freeze({
+    VISIT: 'visit', // 1 sello por visita, sin importar cuánto compre
+    PURCHASE: 'purchase', // 1 sello por cada producto o compra
+});
+
+export const STAMP_MODE_OPTIONS = Object.freeze([
+    { id: STAMP_MODES.VISIT, label: 'Por visita', description: '1 sello cada vez que viene, sin importar cuánto compre.' },
+    { id: STAMP_MODES.PURCHASE, label: 'Por compra', description: '1 sello por cada producto o compra.' },
+]);
+
+export const DAILY_STAMPS_MIN = 1;
+export const DAILY_STAMPS_MAX = 20;
+export const DEFAULT_DAILY_STAMPS_PURCHASE = 5;
+export const REWARD_EXPIRY_MIN = 1;
+export const REWARD_EXPIRY_MAX = 365;
+export const DEFAULT_REWARD_EXPIRY_DAYS = 30;
+export const CONDITIONS_MAX = 300;
+/** Días antes del vencimiento en que se recuerda al cliente su premio. */
+export const REWARD_REMINDER_DAYS = 3;
+
+/** Reglas por defecto de un modo: por visita siempre es 1 sello al día. */
+export const defaultRulesFor = (stampMode) => ({
+    stampMode,
+    maxStampsPerDay: stampMode === STAMP_MODES.PURCHASE ? DEFAULT_DAILY_STAMPS_PURCHASE : 1,
+});
+
+const dateFormatter = new Intl.DateTimeFormat('es-CO', {
+    timeZone: APP_TIMEZONE,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+});
+
+/** Fecha corta en hora de Colombia: 03/12/2026. */
+export const formatShortDate = (value) => dateFormatter.format(new Date(value));
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const stampsLabel = (n) => plural(n, 'sello', 'sellos');
+
+/**
+ * Texto de "Condiciones" que ve el cliente en el detalle del pase y el dueño
+ * en la vista previa. Lo arma Rebono a partir de las reglas + el texto libre.
+ */
+export function describeProgramRules({ stampMode, maxStampsPerDay, rewardExpiryDays, conditions }) {
+    const lines = [];
+    if (stampMode === STAMP_MODES.PURCHASE) {
+        lines.push(`1 sello por cada compra, máximo ${stampsLabel(Number(maxStampsPerDay) || 1)} al día.`);
+    } else {
+        lines.push('1 sello por visita, sin importar cuánto compres. Máximo 1 sello al día.');
+    }
+    if (rewardExpiryDays) {
+        lines.push(`Al completar la tarjeta tienes ${plural(Number(rewardExpiryDays), 'día', 'días')} para reclamar el premio; si no, los sellos vuelven a 0.`);
+    }
+    const extra = (conditions || '').trim();
+    if (extra) lines.push(extra);
+    return lines;
+}
 
 export const PROGRAM_TEMPLATE_IDS = PROGRAM_TEMPLATES.map((t) => t.id);
 
@@ -75,7 +138,32 @@ export const programSchema = z.object({
         .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe tener el formato #RRGGBB')
         .transform((v) => v.toUpperCase()),
     stampIcon: z.enum(STAMP_ICON_IDS, { error: 'Elige un ícono de sello' }),
-});
+    // FID-15: si no llegan (clientes del API anteriores), valen las reglas por visita.
+    stampMode: z.enum(Object.values(STAMP_MODES), { error: 'Elige cómo se dan los sellos' }).default(STAMP_MODES.VISIT),
+    maxStampsPerDay: z.coerce
+        .number({ error: 'Indica el máximo de sellos por día' })
+        .int('Debe ser un número entero')
+        .min(DAILY_STAMPS_MIN, `Mínimo ${DAILY_STAMPS_MIN} sello al día`)
+        .max(DAILY_STAMPS_MAX, `Máximo ${DAILY_STAMPS_MAX} sellos al día`)
+        .default(1),
+    // null = el premio no vence.
+    rewardExpiryDays: z.coerce
+        .number({ error: 'Indica los días para reclamar el premio' })
+        .int('Los días deben ser un número entero')
+        .min(REWARD_EXPIRY_MIN, `Mínimo ${REWARD_EXPIRY_MIN} día`)
+        .max(REWARD_EXPIRY_MAX, `Máximo ${REWARD_EXPIRY_MAX} días`)
+        .nullable()
+        .default(null),
+    conditions: z
+        .string()
+        .trim()
+        .max(CONDITIONS_MAX, `Las condiciones pueden tener hasta ${CONDITIONS_MAX} caracteres`)
+        .nullish()
+        .transform((v) => v || null),
+}).transform((data) =>
+    // Por visita siempre es 1 sello al día, diga lo que diga el formulario.
+    data.stampMode === STAMP_MODES.VISIT ? { ...data, maxStampsPerDay: 1 } : data
+);
 
 // ── Banner con sellos (heroImage de Google Wallet, 1032×336) ─────────────
 

@@ -4,7 +4,8 @@ import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
 import { listCards, findCardById, addStamps } from './cards.repository.js';
-import { getGoogleSaveUrl, syncCardStamps } from '#services/googleWallet/googleWallet.service.js';
+import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
+import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
 
 const router = Router();
 const NOT_FOUND = 'Tarjeta no encontrada';
@@ -43,15 +44,17 @@ router.post('/:id/google-wallet', asyncHandler(async (req, res) => {
 }));
 
 // FID-9 (mínimo): suma sellos y actualiza la tarjeta en Google.
-// FID-22 le agrega escáner, permisos y reglas; FID-23 la redención.
+// FID-15 aplica las reglas del programa y avisa al cliente cuando completa.
+// FID-22 le agrega el escáner y la pantalla; FID-23 la redención.
 router.post('/:id/stamps', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const quantity = parseQuantity(req.body?.quantity);
 
-    const { googleObjectId, programId, designVersion, ...result } = await addStamps(req.merchantId, id, quantity);
-    const googleSync = await syncCardStamps({ googleObjectId, programId, designVersion, ...result });
+    const result = await addStamps(req.merchantId, id, quantity, req.user?.id ?? null);
+    const googleSync = await syncCardToWallet(req.merchantId, id);
+    const notification = result.completed ? await notifyRewardReady(req.merchantId, id) : 'skipped';
 
-    ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync });
+    ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync, notification });
 }));
 
 export default router;
