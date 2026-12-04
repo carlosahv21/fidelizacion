@@ -98,3 +98,22 @@ export const notifyRewardReady = (merchantId, cardId) =>
 /** "Tu premio está por vencer": unos días antes de que venza. */
 export const notifyRewardExpiring = (merchantId, cardId) =>
     sendCardNotification(merchantId, cardId, NOTIFICATION_KINDS.REWARD_EXPIRING);
+
+/**
+ * Mensaje en el detalle del pase SIN notificación (FID-23: el cliente está en
+ * caja cuando canjea). No cuenta para el límite de notificaciones. Nunca lanza.
+ */
+export async function postPassMessage(merchantId, cardId, { header, body }) {
+    try {
+        const card = await findCardForWallet(merchantId, cardId);
+        if (!card?.google_wallet_object_id) return 'skipped';
+        await walletRequest('POST', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}/addMessage`, {
+            message: { id: `msg-${Date.now()}`, header, body, messageType: 'TEXT' },
+        });
+        return 'sent';
+    } catch (err) {
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Mensaje en el pase falló (${detail})`);
+        return 'failed';
+    }
+}

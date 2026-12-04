@@ -57,6 +57,8 @@ export async function lookupCard(merchantId, rawCode) {
             completedAt: row.completed_at,
             rewardExpiresAt: row.reward_expires_at,
             lastStampAt: row.last_stamp_at,
+            cycle: row.cycle,
+            rewardsRedeemed: row.rewards_redeemed,
         },
         customer: { id: row.customer_id, name: row.customer_name, phone: row.customer_phone },
         program: {

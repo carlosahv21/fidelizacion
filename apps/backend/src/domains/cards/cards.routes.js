@@ -3,10 +3,10 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { listCards, findCardById, addStamps, undoStamp } from './cards.repository.js';
-import { ROLES } from '@rebono/shared';
+import { listCards, findCardById, addStamps, redeemReward, undoRedemption, undoStamp } from './cards.repository.js';
+import { ROLES, formatShortDate } from '@rebono/shared';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
-import { notifyRewardReady } from '#services/googleWallet/walletNotifications.js';
+import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walletNotifications.js';
 import { lookupCard } from './scan.service.js';
 
 const router = Router();
@@ -72,6 +72,29 @@ router.post('/:id/stamps/:transactionId/undo', asyncHandler(async (req, res) => 
     const result = await undoStamp(req.merchantId, id, transactionId, req.user, { isOwner: req.user.role === ROLES.OWNER });
     const googleSync = await syncCardToWallet(req.merchantId, id);
     ApiResponse.success(res, 200, 'Sello deshecho', { ...result, googleSync });
+}));
+
+// FID-23: canjear el premio. body.cycle = vuelta que vio el panel (evita canjes dobles).
+router.post('/:id/redeem', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const cycle = Number.isInteger(req.body?.cycle) ? req.body.cycle : null;
+
+    const result = await redeemReward(req.merchantId, id, cycle, req.user.id);
+    const googleSync = await syncCardToWallet(req.merchantId, id);
+    const message = await postPassMessage(req.merchantId, id, {
+        header: '¡Disfruta tu premio!',
+        body: `Canjeaste tu premio el ${formatShortDate(new Date()).slice(0, 5)}. ¡Gracias por volver!`,
+    });
+    ApiResponse.success(res, 201, 'Premio canjeado', { ...result, googleSync, message, serverNow: new Date() });
+}));
+
+router.post('/:id/redemptions/:transactionId/undo', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const transactionId = requireUuidParam(req.params.transactionId, 'No encontramos ese canje');
+
+    const result = await undoRedemption(req.merchantId, id, transactionId, req.user, { isOwner: req.user.role === ROLES.OWNER });
+    const googleSync = await syncCardToWallet(req.merchantId, id);
+    ApiResponse.success(res, 200, 'Canje deshecho', { ...result, googleSync });
 }));
 
 export default router;

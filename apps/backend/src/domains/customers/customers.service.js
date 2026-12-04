@@ -35,6 +35,7 @@ export const toCustomerPayload = (row) => ({
               status: row.card_status,
               rewardExpiresAt: row.reward_expires_at,
               lastStampAt: row.last_stamp_at,
+              rewardsRedeemed: row.rewards_redeemed,
               walletLinkCreated: Boolean(row.google_wallet_object_id),
           }
         : null,
