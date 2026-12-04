@@ -1,31 +1,37 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Layers, Plus, ScanLine, Search, Share2 } from 'lucide-react';
+import { Layers, Loader2, ScanLine, Search, Share2 } from 'lucide-react';
+import { ROLES } from '@rebono/shared';
+import { dashboardApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { usePanelSession } from '@/lib/session-context';
-import { SoonBadge } from '@/components/ui/soon-badge';
+import { Alert } from '@/components/ui/alert';
+import { DashboardView } from '@/components/dashboard/dashboard-view';
 
-// Accesos rápidos del mockup 1a. Con href ya funcionan; el resto se activa en su tarjeta (FID-21, FID-28).
+// Accesos rápidos (FID-27).
 const QUICK_ACTIONS = [
-    { label: 'Escanear tarjeta', icon: ScanLine, primary: true },
-    { label: 'Crear programa', icon: Plus, href: '/panel/programas' },
-    { label: 'Consultar clientes', icon: Search },
+    { label: 'Escanear tarjeta', icon: ScanLine, primary: true, href: '/panel/escaner' },
+    { label: 'Consultar clientes', icon: Search, href: '/panel/clientes' },
 ];
 
 const STEPS = [
     {
         icon: Layers,
+        href: '/panel/programas',
         title: 'Crea tu programa',
         text: 'Define cuántos sellos necesita el cliente y cuál es el premio.',
     },
     {
         icon: Share2,
+        href: '/panel/material',
         title: 'Comparte tu QR',
         text: 'Tus clientes lo escanean y guardan la tarjeta en su celular en 30 segundos.',
     },
     {
         icon: ScanLine,
+        href: '/panel/escaner',
         title: 'Sella en cada compra',
         text: 'Desde el celular de caja, en segundos. La tarjeta se actualiza sola.',
     },
@@ -33,47 +39,105 @@ const STEPS = [
 
 function QuickAction({ action }) {
     const Icon = action.icon;
-    if (action.href) {
-        return (
-            <Link
-                href={action.href}
-                className={cn(
-                    'flex items-center gap-2.5 rounded-xl px-[18px] py-3 text-sm transition',
-                    action.primary ? 'bg-primary font-bold text-navy hover:brightness-95' : 'border border-input bg-card font-semibold hover:bg-muted'
-                )}
-            >
-                <Icon className="size-[18px]" strokeWidth={action.primary ? 2.2 : 2} aria-hidden />
-                {action.label}
-            </Link>
-        );
-    }
     return (
-        <div
-            aria-disabled="true"
-            title="Disponible pronto"
+        <Link
+            href={action.href}
             className={cn(
-                'flex cursor-not-allowed items-center gap-2.5 rounded-xl px-[18px] py-3 text-sm',
-                action.primary ? 'bg-primary font-bold text-navy' : 'border border-input bg-card font-semibold'
+                'flex items-center gap-2.5 rounded-xl px-[18px] py-3 text-sm transition',
+                action.primary ? 'bg-primary font-bold text-navy hover:brightness-95' : 'border border-input bg-card font-semibold hover:bg-muted'
             )}
         >
             <Icon className="size-[18px]" strokeWidth={action.primary ? 2.2 : 2} aria-hidden />
             {action.label}
-            <SoonBadge tone={action.primary ? 'navy' : 'muted'} />
-        </div>
+        </Link>
     );
 }
 
-// Inicio provisional (FID-39). Las métricas, el gráfico y la actividad llegan con FID-27.
+/** Comercio sin clientes todavía: los tres pasos para empezar. */
+function Welcome() {
+    return (
+        <section className="rounded-2xl border bg-card px-5 py-[18px] lg:max-w-[720px]">
+            <h2 className="font-display text-[17px] font-bold">Bienvenido a Rebono</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Tres pasos para tener tu tarjeta de sellos funcionando. Cuando llegue tu primer cliente, aquí verás tus métricas.</p>
+            <ol className="mt-4 grid gap-3">
+                {STEPS.map((step, i) => {
+                    const Icon = step.icon;
+                    return (
+                        <li key={step.title}>
+                            <Link href={step.href} className="flex items-start gap-3.5 rounded-xl bg-background p-3.5 transition hover:bg-muted">
+                                <div className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-display text-sm font-extrabold text-navy">
+                                    {i + 1}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                                        <Icon className="size-4 text-accent" aria-hidden />
+                                        {step.title}
+                                    </div>
+                                    <p className="mt-0.5 text-[13px] text-muted-foreground">{step.text}</p>
+                                </div>
+                            </Link>
+                        </li>
+                    );
+                })}
+            </ol>
+        </section>
+    );
+}
+
+const RANGE_KEY = 'rebono.dashboard.range';
+const RANGES = ['today', '7d', '30d', 'month'];
+
+// Inicio = dashboard del comercio (FID-27). El dueño elige el periodo; el empleado ve hoy.
 export default function PanelHomePage() {
     const { user, merchant } = usePanelSession();
+    const isOwner = user.role === ROLES.OWNER;
     const greetingName = merchant?.name ?? user.name;
+    const [range, setRange] = useState('7d');
+    const [state, setState] = useState({ loading: true, error: null, data: null });
+
+    // Periodo recordado en este navegador.
+    useEffect(() => {
+        try {
+            const saved = window.localStorage.getItem(RANGE_KEY);
+            if (RANGES.includes(saved)) setRange(saved);
+        } catch {
+            // Sin almacenamiento: 7 días.
+        }
+    }, []);
+
+    const changeRange = (next) => {
+        setRange(next);
+        try {
+            window.localStorage.setItem(RANGE_KEY, next);
+        } catch {
+            // Solo dura esta visita.
+        }
+    };
+
+    useEffect(() => {
+        let alive = true;
+        setState((s) => ({ ...s, loading: true, error: null }));
+        dashboardApi
+            .get(isOwner ? range : 'today')
+            .then((data) => alive && setState({ loading: false, error: null, data }))
+            .catch((err) => alive && setState((s) => ({ ...s, loading: false, error: err.message })));
+        return () => {
+            alive = false;
+        };
+    }, [range, isOwner]);
+
+    const { data } = state;
 
     return (
         <div className="flex flex-col gap-[18px]">
             <div>
                 <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Hola, {greetingName}</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                    Prepara tu programa de fidelización y empieza a ver cómo vuelven tus clientes.
+                    {data && !data.hasCustomers
+                        ? 'Prepara tu programa de fidelización y empieza a ver cómo vuelven tus clientes.'
+                        : isOwner
+                          ? 'Así va tu negocio.'
+                          : 'Así va el día.'}
                 </p>
             </div>
 
@@ -83,40 +147,23 @@ export default function PanelHomePage() {
                 ))}
             </div>
 
-            <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-                <section className="rounded-2xl border bg-card px-5 py-[18px]">
-                    <h2 className="font-display text-[17px] font-bold">Bienvenido a Rebono</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">Tres pasos para tener tu tarjeta de sellos funcionando.</p>
-                    <ol className="mt-4 grid gap-3">
-                        {STEPS.map((step, i) => {
-                            const Icon = step.icon;
-                            return (
-                                <li key={step.title} className="flex items-start gap-3.5 rounded-xl bg-background p-3.5">
-                                    <div className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-display text-sm font-extrabold text-navy">
-                                        {i + 1}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-2 text-[14.5px] font-semibold">
-                                            <Icon className="size-4 text-accent" aria-hidden />
-                                            {step.title}
-                                        </div>
-                                        <p className="mt-0.5 text-[13px] text-muted-foreground">{step.text}</p>
-                                    </div>
-                                </li>
-                            );
-                        })}
-                    </ol>
-                </section>
+            {state.error && <Alert variant="destructive">{state.error}</Alert>}
 
-                <section className="relative overflow-hidden rounded-2xl bg-navy px-5 py-[18px] text-white">
-                    <div className="text-[13px] font-medium text-navy-muted">Tus métricas</div>
-                    <div className="mt-2 font-display text-[28px] leading-[1.1] font-extrabold text-primary">Muy pronto</div>
-                    <p className="mt-2 max-w-[260px] text-xs text-navy-muted">
-                        Cuando empieces a sellar verás aquí tus clientes activos, visitas, recompensas y la tasa de recurrencia.
-                    </p>
-                    <div aria-hidden className="absolute -top-[18px] -right-[18px] size-20 rounded-full border-[10px] border-accent opacity-60" />
-                </section>
-            </div>
+            {!data ? (
+                state.loading && (
+                    <div className="flex items-center gap-2 py-6 text-muted-foreground">
+                        <Loader2 className="size-5 animate-spin text-accent" aria-hidden /> Cargando tus números…
+                    </div>
+                )
+            ) : !data.hasCustomers ? (
+                isOwner ? (
+                    <Welcome />
+                ) : (
+                    <Alert className="max-w-lg">Aún no hay clientes. Cuando el negocio registre el primero, aquí verás cómo va el día.</Alert>
+                )
+            ) : (
+                <DashboardView data={data} isOwner={isOwner} range={range} onRangeChange={changeRange} loading={state.loading} />
+            )}
         </div>
     );
 }

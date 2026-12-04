@@ -12,6 +12,7 @@ import merchantRoutes from '#domains/merchants/merchant.routes.js';
 import teamRoutes from '#domains/team/team.routes.js';
 import programRoutes from '#domains/programs/program.routes.js';
 import transactionsRoutes from '#domains/transactions/transactions.routes.js';
+import dashboardRoutes from '#domains/dashboard/dashboard.routes.js';
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use('/merchant', merchantRoutes);
 router.use('/team', requireRole(ROLES.OWNER), teamRoutes);
 router.use('/programs', programRoutes);
 router.use('/transactions', requireRole(ROLES.OWNER), transactionsRoutes);
+router.use('/dashboard', dashboardRoutes);
 
 export default router;

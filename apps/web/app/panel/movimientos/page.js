@@ -87,6 +87,18 @@ function TransactionsTable() {
         teamApi.list().then(setMembers).catch(() => setMembers([]));
     }, []);
 
+    // Enlaces del dashboard (FID-27): ?type=redemption&range=custom&from=…&to=…
+    useEffect(() => {
+        const url = new URLSearchParams(window.location.search);
+        const changes = {};
+        if (TYPES.includes(url.get('type'))) changes.type = url.get('type');
+        if (RANGES.some((r) => r.value === url.get('range'))) changes.range = url.get('range');
+        const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+        if (isDate(url.get('from'))) changes.from = url.get('from');
+        if (isDate(url.get('to'))) changes.to = url.get('to');
+        if (Object.keys(changes).length) update(changes);
+    }, [update]);
+
     useEffect(() => {
         let alive = true;
         setState((s) => ({ ...s, loading: true, error: null }));
