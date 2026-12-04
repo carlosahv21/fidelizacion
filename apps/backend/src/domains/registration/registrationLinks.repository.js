@@ -47,6 +47,8 @@ export function findLinkByCodePublic(code) {
             'm.status as merchant_status',
             'm.logo_path as merchant_logo_path',
             'm.brand_color as merchant_brand_color',
+            'm.phone as merchant_phone',
+            'm.city as merchant_city',
             'p.is_active as program_active',
             'p.name as program_name',
             'p.stamps_required',
@@ -59,4 +61,41 @@ export function findLinkByCodePublic(code) {
             'p.reward_expiry_days',
             'p.conditions'
         );
+}
+
+// ── Registro de clientes desde el QR (FID-18) ─────────────────────────
+
+/** Registros por QR del comercio en la última hora (tope anti abuso). */
+export async function countRecentQrSignups(merchantId, trx = knex) {
+    const row = await scoped('customers', merchantId, trx)
+        .where({ source: 'qr' })
+        .where('created_at', '>', trx.raw("now() - interval '1 hour'"))
+        .count('* as total')
+        .first();
+    return Number(row?.total ?? 0);
+}
+
+export function findCustomerByPhone(merchantId, phone, trx = knex) {
+    return scoped('customers', merchantId, trx).where({ phone }).first('id');
+}
+
+/** Crea el cliente (con su constancia de autorización) y su tarjeta en el programa. */
+export async function insertQrCustomerWithCard(merchantId, programId, data, trx) {
+    const [customer] = await trx('customers')
+        .insert({
+            merchant_id: merchantId,
+            name: data.name,
+            phone: data.phone,
+            birth_date: data.birthDate,
+            source: 'qr',
+            consent_accepted_at: trx.fn.now(),
+            consent_version: data.consentVersion,
+        })
+        .returning(['id', 'name']);
+
+    const [card] = await trx('cards')
+        .insert({ merchant_id: merchantId, customer_id: customer.id, program_id: programId })
+        .returning(['id']);
+
+    return { customerId: customer.id, customerName: customer.name, cardId: card.id };
 }

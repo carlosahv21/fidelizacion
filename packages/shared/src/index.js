@@ -78,3 +78,9 @@ export {
     stampsLabel,
     describeProgramRules,
 } from './programs.js';
+export {
+    normalizeColombianMobile,
+    formatColombianMobile,
+    customerSignupSchema,
+} from './customers.js';
+export { CONSENT_VERSION, CONSENT_UPDATED_AT, consentLabel, buildPrivacyPolicy } from './privacy.js';

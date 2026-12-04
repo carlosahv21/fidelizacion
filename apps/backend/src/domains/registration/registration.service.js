@@ -3,18 +3,24 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
-import { MERCHANT_STATUS } from '@rebono/shared';
+import { CONSENT_VERSION, MERCHANT_STATUS } from '@rebono/shared';
 import { findMerchantProfile, slugify } from '#domains/merchants/merchants.repository.js';
 import { findActiveProgram, findProgram } from '#domains/programs/programs.repository.js';
 import { publicUrl } from '#services/storage/fileStorage.js';
 import { buildPosterPdf } from '#services/poster/posterService.js';
 import {
     codeExists,
+    countRecentQrSignups,
     findActiveLink,
+    findCustomerByPhone,
     findLinkByCodePublic,
     insertLink,
+    insertQrCustomerWithCard,
     revokeActiveLink,
 } from './registrationLinks.repository.js';
+
+/** Tope de registros por QR de un comercio en una hora (además del límite por IP). */
+const QR_SIGNUPS_PER_HOUR = 60;
 
 const PUBLIC_WEB_URL = () => (process.env.PUBLIC_WEB_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
@@ -114,13 +120,19 @@ export async function ensureLinkForActiveProgram(merchantId) {
  * Página pública /r/<code>. 404 si no existe; 410 si fue revocado o el comercio
  * o el programa ya no están activos. Solo datos de vitrina.
  */
-export async function getPublicRegistration(code) {
+/** Enlace activo por código, o 404 / 410. */
+async function requireActiveLink(code) {
     const row = /^[a-z0-9-]{1,80}$/.test(code) ? await findLinkByCodePublic(code) : null;
     if (!row) throw new AppError('Este enlace no existe', 404, 'NOT_FOUND');
 
     if (!row.active || !row.program_active || row.merchant_status !== MERCHANT_STATUS.ACTIVE) {
         throw new AppError('Este enlace ya no está activo', 410, 'LINK_INACTIVE');
     }
+    return row;
+}
+
+export async function getPublicRegistration(code) {
+    const row = await requireActiveLink(code);
 
     return {
         code: row.code,
@@ -128,6 +140,8 @@ export async function getPublicRegistration(code) {
             name: row.merchant_name,
             logoUrl: publicUrl(row.merchant_logo_path),
             brandColor: row.merchant_brand_color,
+            phone: row.merchant_phone,
+            city: row.merchant_city,
         },
         program: {
             name: row.program_name,
@@ -142,4 +156,38 @@ export async function getPublicRegistration(code) {
             conditions: row.conditions,
         },
     };
+}
+
+const ALREADY_REGISTERED = () =>
+    new AppError('Ya tienes tarjeta aquí. Pide en caja que te la reenvíen.', 409, 'ALREADY_REGISTERED');
+
+/**
+ * Registro del cliente desde /r/<code> (FID-18): crea el cliente y su tarjeta.
+ * Si el celular ya está registrado en el comercio NO entrega la tarjeta (no
+ * verificamos el número; ver FID-43): se la reenvían en caja.
+ * @returns {{ firstName: string, cardId: string, merchantId: string }}
+ */
+export async function registerCustomer(code, data) {
+    const link = await requireActiveLink(code);
+
+    const created = await knex
+        .transaction(async (trx) => {
+            if ((await countRecentQrSignups(link.merchant_id, trx)) >= QR_SIGNUPS_PER_HOUR) {
+                throw new AppError(
+                    'Este comercio recibió muchos registros en la última hora. Intenta de nuevo más tarde.',
+                    429,
+                    'TOO_MANY_SIGNUPS'
+                );
+            }
+            if (await findCustomerByPhone(link.merchant_id, data.phone, trx)) throw ALREADY_REGISTERED();
+
+            return insertQrCustomerWithCard(link.merchant_id, link.program_id, { ...data, consentVersion: CONSENT_VERSION }, trx);
+        })
+        .catch((err) => {
+            // Doble envío del formulario: lo frena unique(merchant_id, phone).
+            if (err.code === '23505') throw ALREADY_REGISTERED();
+            throw err;
+        });
+
+    return { firstName: created.customerName.split(' ')[0], cardId: created.cardId, merchantId: link.merchant_id };
 }

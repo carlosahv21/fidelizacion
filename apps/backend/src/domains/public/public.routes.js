@@ -7,8 +7,10 @@ import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
 import { findProgramDesignById } from '#domains/programs/programs.repository.js';
 import { getBannerFile } from '#services/banner/bannerService.js';
-import { publicLimiter } from '#shared/middlewares/rateLimiter.js';
-import { getPublicRegistration } from '#domains/registration/registration.service.js';
+import { publicLimiter, signupLimiter } from '#shared/middlewares/rateLimiter.js';
+import { validateBody } from '#shared/middlewares/validate.js';
+import { customerSignupSchema } from '@rebono/shared';
+import { getPublicRegistration, registerCustomer } from '#domains/registration/registration.service.js';
 
 const router = Router();
 
@@ -34,6 +36,12 @@ router.get(
 // FID-17: página de registro /r/<code> (el QR del mostrador). Solo datos de vitrina.
 router.get('/r/:code', publicLimiter, asyncHandler(async (req, res) => {
     ApiResponse.success(res, 200, 'Registro', await getPublicRegistration(String(req.params.code).toLowerCase()));
+}));
+
+// FID-18: el cliente se registra y recibe su tarjeta.
+router.post('/r/:code/registro', signupLimiter, validateBody(customerSignupSchema), asyncHandler(async (req, res) => {
+    const { firstName } = await registerCustomer(String(req.params.code).toLowerCase(), req.body);
+    ApiResponse.success(res, 201, 'Tarjeta creada', { firstName });
 }));
 
 export default router;
