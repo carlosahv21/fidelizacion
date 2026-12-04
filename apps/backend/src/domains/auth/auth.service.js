@@ -9,6 +9,7 @@ import {
     emailExists,
     findSessionUserById,
     findUserForLogin,
+    registerFailedLogin,
     touchLastLogin,
 } from '#domains/users/users.repository.js';
 
@@ -21,6 +22,12 @@ const INVALID_CREDENTIALS = 'Correo o contraseña incorrectos';
 // para que el tiempo de respuesta no delate qué correos están registrados.
 const DUMMY_HASH = bcrypt.hashSync('rebono-dummy-password', BCRYPT_ROUNDS);
 
+// FID-25: 10 contraseñas incorrectas seguidas bloquean la cuenta 15 minutos.
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_LOCK_MINUTES = 15;
+const ACCOUNT_LOCKED = () =>
+    new AppError(`Demasiados intentos, intenta en ${LOGIN_LOCK_MINUTES} minutos`, 429, 'ACCOUNT_LOCKED');
+
 /** Lo que el API muestra de la sesión. Nunca incluye password_hash. */
 export function toSessionPayload(row) {
     return {
@@ -29,6 +36,7 @@ export function toSessionPayload(row) {
             name: row.name,
             email: row.email,
             role: row.role,
+            phone: row.phone ?? null,
             mustChangePassword: Boolean(row.must_change_password),
         },
         merchant: row.merchant_id
@@ -87,12 +95,17 @@ export async function login({ email, password }) {
     const row = await findUserForLogin(email);
 
     const ok = await bcrypt.compare(password, row?.password_hash || DUMMY_HASH);
+    // Bloqueada: ni la contraseña correcta entra hasta que pase el tiempo.
+    if (row?.is_locked) throw ACCOUNT_LOCKED();
     if (!row || !row.password_hash || !ok) {
+        if (row?.password_hash) {
+            await registerFailedLogin(row.id, { maxAttempts: LOGIN_MAX_ATTEMPTS, lockMinutes: LOGIN_LOCK_MINUTES });
+        }
         throw new AppError(INVALID_CREDENTIALS, 401, 'INVALID_CREDENTIALS');
     }
 
     assertCanSignIn(row);
     await touchLastLogin(row.id);
-    const { password_hash: _omit, ...sessionRow } = row;
+    const { password_hash: _omit, is_locked: _locked, ...sessionRow } = row;
     return sessionRow;
 }

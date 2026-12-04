@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { usePanelSession } from '@/lib/session-context';
 import { Alert } from '@/components/ui/alert';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
+import { ReviewAlerts } from '@/components/dashboard/review-alerts';
 
 // Accesos rápidos (FID-27).
 const QUICK_ACTIONS = [
@@ -162,7 +163,10 @@ export default function PanelHomePage() {
                     <Alert className="max-w-lg">Aún no hay clientes. Cuando el negocio registre el primero, aquí verás cómo va el día.</Alert>
                 )
             ) : (
-                <DashboardView data={data} isOwner={isOwner} range={range} onRangeChange={changeRange} loading={state.loading} />
+                <>
+                    {isOwner && <ReviewAlerts />}
+                    <DashboardView data={data} isOwner={isOwner} range={range} onRangeChange={changeRange} loading={state.loading} />
+                </>
             )}
         </div>
     );

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
-import { accountProfileSchema } from '@rebono/shared';
+import { accountProfileSchema, formatColombianMobile } from '@rebono/shared';
 import { accountApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ROLE_LABELS, usePanelSession } from '@/lib/session-context';
@@ -47,7 +47,10 @@ export default function AccountPage() {
                 <h1 className="font-display text-[26px] leading-[1.1] font-extrabold md:text-[30px]">Mi cuenta</h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
                     {user.email} · {ROLE_LABELS[user.role] ?? user.role}
+                    {' · '}
+                    {user.phone ? `Celular ${formatColombianMobile(user.phone)}` : 'Sin celular registrado'}
                 </p>
+                <p className="mt-1 text-xs text-muted-foreground">El celular lo registra el dueño en Equipo; sirve para que nadie se selle su propia tarjeta.</p>
             </div>
 
             {notice && (

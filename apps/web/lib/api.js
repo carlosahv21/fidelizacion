@@ -125,10 +125,13 @@ export const cardsApi = {
     /** Escáner (FID-21): uuid del QR o código corto de 8 caracteres. */
     lookup: (code) => api(`/cards/lookup?code=${encodeURIComponent(code)}`),
     /** Sellos (FID-22). */
-    stamp: (cardId, quantity, origin) => api(`/cards/${cardId}/stamps`, { method: 'POST', body: { quantity, origin } }),
+    // FID-25: idempotencyKey evita sellos dobles; confirmRecent confirma un sello seguido.
+    stamp: (cardId, quantity, origin, { idempotencyKey, confirmRecent } = {}) =>
+        api(`/cards/${cardId}/stamps`, { method: 'POST', body: { quantity, origin, idempotencyKey, confirmRecent } }),
     undoStamp: (cardId, transactionId) => api(`/cards/${cardId}/stamps/${transactionId}/undo`, { method: 'POST' }),
     /** Canje del premio (FID-23). cycle = vuelta que se está viendo (evita canjes dobles). */
-    redeem: (cardId, cycle, origin) => api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle, origin } }),
+    redeem: (cardId, cycle, origin, { idempotencyKey } = {}) =>
+        api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle, origin, idempotencyKey } }),
     /** Historial de la tarjeta (FID-24). */
     transactions: (cardId, params = {}) => api(`/cards/${cardId}/transactions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]))}`),
     undoRedemption: (cardId, transactionId) => api(`/cards/${cardId}/redemptions/${transactionId}/undo`, { method: 'POST' }),
@@ -146,4 +149,10 @@ export const transactionsApi = {
 // Dashboard del comercio (FID-27). El empleado siempre recibe hoy.
 export const dashboardApi = {
     get: (range) => api(`/dashboard?range=${encodeURIComponent(range)}`),
+};
+
+// "Actividad para revisar" (FID-25), solo dueño.
+export const alertsApi = {
+    list: () => api('/alerts'),
+    review: (key) => api('/alerts/review', { method: 'POST', body: { key } }),
 };

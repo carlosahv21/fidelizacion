@@ -1,6 +1,7 @@
 // Validación de registro e inicio de sesión (FID-11). La usan el backend y la
 // web, así los mensajes y las reglas son los mismos en los dos lados.
 import { z } from 'zod';
+import { normalizeColombianMobile } from './customers.js';
 
 // bcrypt solo usa los primeros 72 bytes de la contraseña.
 export const PASSWORD_MIN = 8;
@@ -46,13 +47,31 @@ const personName = z
     .min(2, 'El nombre debe tener al menos 2 caracteres')
     .max(120, 'El nombre es demasiado largo');
 
-/** Alta de un miembro del equipo (FID-13). La contraseña la genera Rebono. */
-export const memberCreateSchema = z.object({ name: personName, email, role: roleField });
+/**
+ * Celular opcional del miembro (FID-25): sirve para detectar autosellos.
+ * '' o null = sin celular. Se guarda normalizado ("3001234567").
+ */
+const memberPhone = z
+    .string()
+    .trim()
+    .nullish()
+    .transform((value, ctx) => {
+        if (!value) return null;
+        const phone = normalizeColombianMobile(value);
+        if (!phone) {
+            ctx.addIssue({ code: 'custom', message: 'Escribe un celular colombiano de 10 dígitos (empieza por 3)' });
+            return z.NEVER;
+        }
+        return phone;
+    });
 
-/** Cambio de rol o de estado de un miembro (FID-13). */
+/** Alta de un miembro del equipo (FID-13). La contraseña la genera Rebono. */
+export const memberCreateSchema = z.object({ name: personName, email, role: roleField, phone: memberPhone });
+
+/** Cambio de rol, estado o celular de un miembro (FID-13, FID-25). */
 export const memberUpdateSchema = z
-    .object({ role: roleField.optional(), isActive: z.boolean().optional() })
-    .refine((v) => v.role !== undefined || v.isActive !== undefined, { error: 'No hay cambios para guardar' });
+    .object({ role: roleField.optional(), isActive: z.boolean().optional(), phone: memberPhone.optional() })
+    .refine((v) => v.role !== undefined || v.isActive !== undefined || v.phone !== undefined, { error: 'No hay cambios para guardar' });
 
 /** "Mi cuenta": nombre propio (FID-13). */
 export const accountProfileSchema = z.object({ name: personName });

@@ -16,6 +16,15 @@ function TypeBadge({ type }) {
     );
 }
 
+/** FID-25: el dueño lo hizo sobre su propia tarjeta. */
+function OwnBadge() {
+    return (
+        <span title="Lo hizo el dueño sobre su propia tarjeta" className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+            Propia
+        </span>
+    );
+}
+
 /** Texto bajo un movimiento deshecho. */
 const undoneText = (t) => `Deshecho por ${t.undone.by ?? 'Sistema'} a las ${formatTime(t.undone.at)}`;
 
@@ -62,8 +71,9 @@ export function transactionColumns({ withCustomer }) {
             firstDir: 'asc',
             cell: (t) => (
                 <div className="grid gap-0.5">
-                    <span className={struck(t)}>
+                    <span className={cn('flex items-center gap-1.5', struck(t))}>
                         <TypeBadge type={t.type} />
+                        {t.flag === 'self_stamp' && <OwnBadge />}
                     </span>
                     {t.undone && <span className="text-xs whitespace-nowrap text-muted-foreground">{undoneText(t)}</span>}
                 </div>
@@ -94,6 +104,7 @@ export function transactionMobileRow(t, { withCustomer }) {
             <div className="flex items-center justify-between gap-3">
                 <span className={cn('flex items-center gap-2', struck(t))}>
                     <TypeBadge type={t.type} />
+                    {t.flag === 'self_stamp' && <OwnBadge />}
                     {withCustomer && <span className="truncate font-semibold">{t.customer.name}</span>}
                 </span>
                 <span className={cn('font-semibold', struck(t))}>{t.type === 'stamp' ? `+${t.quantity}` : `−${t.quantity}`}</span>

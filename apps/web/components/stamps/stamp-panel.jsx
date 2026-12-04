@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Gift, Loader2, Minus, Plus, Stamp, Undo2 } from 'lucide-react';
-import { STAMP_MODES, stampsLabel } from '@rebono/shared';
+import { ROLES, STAMP_MODES, stampsLabel } from '@rebono/shared';
 import { cardsApi } from '@/lib/api';
+import { newIdempotencyKey } from '@/lib/ids';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,13 @@ export function StampPanel({ result, onRefresh, origin }) {
     const [redeemed, setRedeemed] = useState(null);
     const [redeemUndone, setRedeemUndone] = useState(false);
     const redeemLeft = useCountdown(redeemed?.deadline);
+    // FID-25: una clave por intención de sellar o canjear. Se reusa en reintentos y
+    // dobles toques (el servidor no repite) y se cambia solo cuando el servidor confirma.
+    const stampKey = useRef(null);
+    const redeemKey = useRef(null);
+    const inFlight = useRef(false);
+    const [recentPrompt, setRecentPrompt] = useState(null);
+    const ownCardBlocked = result.ownCard && result.viewerRole !== ROLES.OWNER;
 
     const max = today.available;
     const qty = Math.min(Math.max(1, quantity), Math.max(1, max));
@@ -59,12 +67,22 @@ export function StampPanel({ result, onRefresh, origin }) {
 
     const refresh = async () => onRefresh(await cardsApi.lookup(card.id));
 
-    const give = async () => {
+    const changeQuantity = (next) => {
+        setQuantity(next);
+        stampKey.current = null; // otra cantidad es otra intención
+    };
+
+    const give = async (confirmRecent = false) => {
+        if (inFlight.current) return;
+        inFlight.current = true;
         setError(null);
         setUndone(null);
         setBusy('stamp');
+        stampKey.current ??= newIdempotencyKey();
         try {
-            const res = await cardsApi.stamp(card.id, isPurchase ? qty : 1, origin);
+            const res = await cardsApi.stamp(card.id, isPurchase ? qty : 1, origin, { idempotencyKey: stampKey.current, confirmRecent });
+            stampKey.current = null;
+            setRecentPrompt(null);
             if (navigator.vibrate) navigator.vibrate(res.completed ? [80, 60, 160] : 100);
             setLast({
                 ...res,
@@ -76,18 +94,28 @@ export function StampPanel({ result, onRefresh, origin }) {
             setQuantity(1);
             await refresh();
         } catch (err) {
-            setError(err.message);
+            // Sello hace menos de 2 minutos: se pregunta antes de dar otro.
+            if (err.code === 'RECENT_STAMP') setRecentPrompt({ message: err.message, by: err.data?.by });
+            else {
+                setRecentPrompt(null);
+                setError(err.message);
+            }
         } finally {
+            inFlight.current = false;
             setBusy(null);
         }
     };
 
     const redeem = async () => {
+        if (inFlight.current) return;
+        inFlight.current = true;
         setError(null);
         setRedeemUndone(false);
         setBusy('redeem');
+        redeemKey.current ??= newIdempotencyKey();
         try {
-            const res = await cardsApi.redeem(card.id, card.cycle, origin);
+            const res = await cardsApi.redeem(card.id, card.cycle, origin, { idempotencyKey: redeemKey.current });
+            redeemKey.current = null;
             if (navigator.vibrate) navigator.vibrate([80, 60, 160]);
             setRedeemed({ ...res, deadline: deadlineOf(res) });
             setLast(null);
@@ -100,6 +128,7 @@ export function StampPanel({ result, onRefresh, origin }) {
             // Si ya lo canjearon en otra caja, se muestra la tarjeta como está ahora.
             if (err.code === 'ALREADY_REDEEMED' || err.code === 'REWARD_EXPIRED') await refresh().catch(() => {});
         } finally {
+            inFlight.current = false;
             setBusy(null);
         }
     };
@@ -138,6 +167,13 @@ export function StampPanel({ result, onRefresh, origin }) {
         <div className="grid gap-3">
             {error && <Alert variant="destructive">{error}</Alert>}
 
+            {result.ownCard &&
+                (ownCardBlocked ? (
+                    <Alert variant="destructive">Esta es tu propia tarjeta: pídele a otra persona del equipo que te selle o te entregue el premio.</Alert>
+                ) : (
+                    <Alert>Es tu propia tarjeta: lo que hagas aquí quedará marcado en "Actividad para revisar".</Alert>
+                ))}
+
             {redeemed && (
                 <div className="grid gap-3 rounded-xl border border-success/30 bg-success/5 px-4 py-3">
                     <div className="flex items-start gap-3 text-success">
@@ -162,7 +198,7 @@ export function StampPanel({ result, onRefresh, origin }) {
 
             {redeemUndone && <Alert>Canje deshecho: el premio vuelve a estar listo.</Alert>}
 
-            {canRedeem && (
+            {canRedeem && !ownCardBlocked && (
                 <Button type="button" size="lg" onClick={() => setConfirmRedeem(true)} disabled={Boolean(busy)} className="h-auto min-h-14 py-3 text-base whitespace-normal">
                     <Gift aria-hidden /> Canjear premio: {program.rewardDescription}
                 </Button>
@@ -196,25 +232,25 @@ export function StampPanel({ result, onRefresh, origin }) {
                 </Alert>
             )}
 
-            {canStamp && (
+            {canStamp && !ownCardBlocked && (
                 <div className="grid gap-3">
                     {isPurchase && max > 1 && (
                         <div className="flex items-center justify-between gap-3">
                             <span className="text-sm font-medium">¿Cuántos productos?</span>
                             <div className="flex items-center gap-2">
-                                <Button type="button" variant="outline" size="icon" aria-label="Menos" onClick={() => setQuantity(qty - 1)} disabled={qty <= 1 || Boolean(busy)}>
+                                <Button type="button" variant="outline" size="icon" aria-label="Menos" onClick={() => changeQuantity(qty - 1)} disabled={qty <= 1 || Boolean(busy)}>
                                     <Minus aria-hidden />
                                 </Button>
                                 <span className="w-8 text-center text-lg font-bold" aria-live="polite">
                                     {qty}
                                 </span>
-                                <Button type="button" variant="outline" size="icon" aria-label="Más" onClick={() => setQuantity(qty + 1)} disabled={qty >= max || Boolean(busy)}>
+                                <Button type="button" variant="outline" size="icon" aria-label="Más" onClick={() => changeQuantity(qty + 1)} disabled={qty >= max || Boolean(busy)}>
                                     <Plus aria-hidden />
                                 </Button>
                             </div>
                         </div>
                     )}
-                    <Button type="button" size="lg" onClick={give} disabled={Boolean(busy)} className="h-14 text-base">
+                    <Button type="button" size="lg" onClick={() => give()} disabled={Boolean(busy)} className="h-14 text-base">
                         {busy === 'stamp' ? <Loader2 className="animate-spin" aria-hidden /> : <Stamp aria-hidden />}
                         {isPurchase && qty > 1 ? `Dar ${qty} sellos` : 'Dar sello'}
                     </Button>
@@ -225,6 +261,20 @@ export function StampPanel({ result, onRefresh, origin }) {
                     )}
                 </div>
             )}
+
+            <ConfirmDialog
+                open={Boolean(recentPrompt)}
+                onOpenChange={(open) => !open && setRecentPrompt(null)}
+                title="¿Dar otro sello?"
+                description={
+                    recentPrompt
+                        ? `${recentPrompt.message}${recentPrompt.by ? ` (lo dio ${recentPrompt.by})` : ''}. Dale otro solo si es una compra nueva.`
+                        : ''
+                }
+                confirmLabel="Sí, dar otro"
+                onConfirm={() => give(true)}
+                busy={busy === 'stamp'}
+            />
 
             <ConfirmDialog
                 open={confirmRedeem}

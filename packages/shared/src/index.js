@@ -129,3 +129,8 @@ const _timeFormatter = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bog
 
 /** Hora en Colombia: "3:42 p. m." */
 export const formatTime = (value) => _timeFormatter.format(new Date(value));
+
+// ── Prevención de fraude (FID-25) ─────────────────────────────────────
+
+/** Si la tarjeta recibió un sello hace menos de esto, el panel pide confirmar otro. */
+export const RECENT_STAMP_MINUTES = 2;

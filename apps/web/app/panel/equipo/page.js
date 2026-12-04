@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { KeyRound, Loader2, Power, UserPlus } from 'lucide-react';
-import { ROLES, memberCreateSchema } from '@rebono/shared';
+import { KeyRound, Loader2, Phone, Power, UserPlus } from 'lucide-react';
+import { ROLES, formatColombianMobile, memberCreateSchema } from '@rebono/shared';
 import { teamApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ROLE_LABELS, initialsOf, usePanelSession } from '@/lib/session-context';
@@ -13,6 +13,7 @@ import { TemporaryPassword } from '@/components/panel/temporary-password';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 
@@ -31,7 +32,7 @@ function AddMemberDialog({ open, onOpenChange, onAdded }) {
     const [serverError, setServerError] = useState(null);
     const { register, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm({
         resolver: zodResolver(memberCreateSchema),
-        defaultValues: { name: '', email: '', role: 'staff' },
+        defaultValues: { name: '', email: '', role: 'staff', phone: '' },
     });
 
     const close = (next) => {
@@ -85,6 +86,16 @@ function AddMemberDialog({ open, onOpenChange, onAdded }) {
                             register={register}
                             error={errors.email?.message}
                         />
+                        <FormField
+                            id="phone"
+                            label="Celular (opcional)"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="off"
+                            register={register}
+                            error={errors.phone?.message}
+                        />
+                        <p className="-mt-2 text-xs text-muted-foreground">Si también es cliente, así evitamos que se selle su propia tarjeta.</p>
                         <div className="grid gap-2">
                             <Label htmlFor="role">Rol</Label>
                             <Select id="role" {...register('role')}>
@@ -103,8 +114,74 @@ function AddMemberDialog({ open, onOpenChange, onAdded }) {
     );
 }
 
-function MemberActions({ member, busy, onRoleChange, onToggleActive, onResetPassword }) {
-    if (member.isYou) return <span className="text-xs text-muted-foreground">Edita tus datos en Mi cuenta</span>;
+/** Celular del miembro (FID-25): para detectar cuando alguien se sella su propia tarjeta. */
+function PhoneDialog({ member, onOpenChange, onSaved }) {
+    const [value, setValue] = useState('');
+    const [error, setError] = useState(null);
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (member) {
+            setValue(formatColombianMobile(member.phone ?? ''));
+            setError(null);
+        }
+    }, [member]);
+
+    const save = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+        try {
+            await teamApi.update(member.id, { phone: value.trim() || null });
+            onSaved(member, value.trim());
+        } catch (err) {
+            setError(err.fields?.phone ?? err.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Dialog open={Boolean(member)} onOpenChange={(open) => !saving && onOpenChange(open)}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Celular de {member?.name}</DialogTitle>
+                    <DialogDescription>
+                        Si esta persona también es cliente, no podrá sellar ni canjear su propia tarjeta. Si es dueño, sí puede, pero queda marcado.
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={save} noValidate className="grid gap-4">
+                    {error && <Alert variant="destructive">{String(error)}</Alert>}
+                    <div className="grid gap-2">
+                        <Label htmlFor="member-phone">Celular</Label>
+                        <Input id="member-phone" type="tel" inputMode="tel" placeholder="300 123 4567" value={value} onChange={(e) => setValue(e.target.value)} />
+                        <p className="text-xs text-muted-foreground">Déjalo vacío para quitarlo.</p>
+                    </div>
+                    <Button type="submit" disabled={saving}>
+                        {saving && <Loader2 className="animate-spin" aria-hidden />}
+                        Guardar
+                    </Button>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function MemberActions({ member, busy, onRoleChange, onToggleActive, onResetPassword, onEditPhone }) {
+    const phoneButton = (
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onEditPhone(member)}>
+            <Phone aria-hidden />
+            Celular
+        </Button>
+    );
+    if (member.isYou) {
+        return (
+            <div className="flex flex-wrap items-center gap-2">
+                {phoneButton}
+                <span className="text-xs text-muted-foreground">Tu nombre y contraseña, en Mi cuenta</span>
+            </div>
+        );
+    }
     return (
         <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -125,6 +202,7 @@ function MemberActions({ member, busy, onRoleChange, onToggleActive, onResetPass
                 <KeyRound aria-hidden />
                 Nueva contraseña
             </Button>
+            {phoneButton}
         </div>
     );
 }
@@ -140,6 +218,7 @@ export default function TeamPage() {
     const [busyId, setBusyId] = useState(null);
     const [addOpen, setAddOpen] = useState(false);
     const [resetResult, setResetResult] = useState(null);
+    const [phoneMember, setPhoneMember] = useState(null);
 
     const load = useCallback(() => teamApi.list().then(setMembers).catch((err) => setError(err.message)), []);
 
@@ -180,6 +259,12 @@ export default function TeamPage() {
         if (!window.confirm(`¿Generar una nueva contraseña temporal para ${member.name}? La actual dejará de funcionar.`)) return;
         const result = await run(member, () => teamApi.resetPassword(member.id));
         if (result) setResetResult(result);
+    };
+
+    const onPhoneSaved = async (member, value) => {
+        setPhoneMember(null);
+        await load();
+        setNotice({ type: 'success', text: value ? `Guardamos el celular de ${member.name}.` : `Quitamos el celular de ${member.name}.` });
     };
 
     if (!isOwner) return <Alert className="max-w-lg">Solo el dueño del comercio puede gestionar el equipo.</Alert>;
@@ -238,6 +323,7 @@ export default function TeamPage() {
                                                     </div>
                                                     <div className="truncate text-xs text-muted-foreground">
                                                         {m.email} · {ROLE_LABELS[m.role]}
+                                                        {m.phone && ` · ${formatColombianMobile(m.phone)}`}
                                                     </div>
                                                 </div>
                                             </div>
@@ -251,6 +337,7 @@ export default function TeamPage() {
                                                 onRoleChange={onRoleChange}
                                                 onToggleActive={onToggleActive}
                                                 onResetPassword={onResetPassword}
+                                                onEditPhone={setPhoneMember}
                                             />
                                         </td>
                                     </tr>
@@ -271,7 +358,10 @@ export default function TeamPage() {
                                         <div className="font-semibold">
                                             {m.name} {m.isYou && <span className="text-xs font-normal text-muted-foreground">(tú)</span>}
                                         </div>
-                                        <div className="truncate text-xs text-muted-foreground">{m.email}</div>
+                                        <div className="truncate text-xs text-muted-foreground">
+                                            {m.email}
+                                            {m.phone && ` · ${formatColombianMobile(m.phone)}`}
+                                        </div>
                                         <div className="mt-1 text-xs text-muted-foreground">
                                             {ROLE_LABELS[m.role]} · Último ingreso: {lastLogin(m)}
                                         </div>
@@ -284,6 +374,7 @@ export default function TeamPage() {
                                     onRoleChange={onRoleChange}
                                     onToggleActive={onToggleActive}
                                     onResetPassword={onResetPassword}
+                                    onEditPhone={setPhoneMember}
                                 />
                             </div>
                         ))}
@@ -292,6 +383,7 @@ export default function TeamPage() {
             )}
 
             <AddMemberDialog open={addOpen} onOpenChange={setAddOpen} onAdded={load} />
+            <PhoneDialog member={phoneMember} onOpenChange={(open) => !open && setPhoneMember(null)} onSaved={onPhoneSaved} />
 
             <Dialog open={Boolean(resetResult)} onOpenChange={(open) => !open && setResetResult(null)}>
                 <DialogContent>

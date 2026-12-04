@@ -20,7 +20,8 @@ const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && 
 /** Lee y valida los filtros de la query string. */
 export function parseFilters(query, { cardId } = {}) {
     const range = RANGES.includes(query.range) ? query.range : 'all';
-    const filters = { cardId, range };
+    // cardId de la ruta manda; en /transactions puede venir por query (enlaces de alertas, FID-25).
+    const filters = { cardId: cardId ?? (isUuid(query.cardId) ? query.cardId : undefined), range };
     if (Object.values(TRANSACTION_TYPES).includes(query.type)) filters.type = query.type;
     if (query.userId === 'system' || isUuid(query.userId)) filters.userId = query.userId;
     if (range === 'custom') {
@@ -51,6 +52,8 @@ const toPayload = (row) => ({
     type: row.type,
     quantity: row.quantity,
     origin: row.origin,
+    // 'self_stamp': el dueño se selló o canjeó su propia tarjeta (FID-25).
+    flag: row.flag,
     note: row.note,
     createdAt: row.created_at,
     cardId: row.card_id,

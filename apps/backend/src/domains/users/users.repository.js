@@ -10,6 +10,7 @@ const SESSION_COLUMNS = [
     'u.role',
     'u.is_active',
     'u.must_change_password',
+    'u.phone',
     'u.session_version',
     'u.merchant_id',
     'm.name as merchant_name',
@@ -30,7 +31,7 @@ export function findSessionUserById(id) {
 export function findUserForLogin(email) {
     return withMerchant()
         .whereRaw('LOWER(u.email) = ?', [email.toLowerCase()])
-        .first([...SESSION_COLUMNS, 'u.password_hash']);
+        .first([...SESSION_COLUMNS, 'u.password_hash', knex.raw('(u.locked_until > now()) AS is_locked')]);
 }
 
 export async function emailExists(email, trx = knex) {
@@ -45,7 +46,7 @@ export async function createUser(trx, { merchantId, role, name, email, passwordH
     return user.id;
 }
 
-export async function createUserWithFlags(trx, { merchantId, role, name, email, passwordHash, mustChangePassword }) {
+export async function createUserWithFlags(trx, { merchantId, role, name, email, passwordHash, mustChangePassword, phone = null }) {
     const [user] = await trx('users')
         .insert({
             merchant_id: merchantId,
@@ -54,13 +55,28 @@ export async function createUserWithFlags(trx, { merchantId, role, name, email, 
             email,
             password_hash: passwordHash,
             must_change_password: mustChangePassword,
+            phone,
         })
         .returning('id');
     return user.id;
 }
 
+/** Ingreso correcto: guarda la fecha y reinicia los intentos fallidos (FID-25). */
 export function touchLastLogin(userId) {
-    return knex('users').where({ id: userId }).update({ last_login_at: knex.fn.now() });
+    return knex('users').where({ id: userId }).update({ last_login_at: knex.fn.now(), failed_login_count: 0, locked_until: null });
+}
+
+/**
+ * Contraseña incorrecta (FID-25): suma un intento y, al llegar a `maxAttempts`,
+ * bloquea la cuenta `lockMinutes` minutos y reinicia el contador.
+ */
+export function registerFailedLogin(userId, { maxAttempts, lockMinutes }) {
+    return knex('users')
+        .where({ id: userId })
+        .update({
+            failed_login_count: knex.raw('CASE WHEN failed_login_count + 1 >= ? THEN 0 ELSE failed_login_count + 1 END', [maxAttempts]),
+            locked_until: knex.raw("CASE WHEN failed_login_count + 1 >= ? THEN now() + make_interval(mins => ?) ELSE locked_until END", [maxAttempts, lockMinutes]),
+        });
 }
 
 /** Incluye password_hash: solo para verificar la contraseña actual. */
