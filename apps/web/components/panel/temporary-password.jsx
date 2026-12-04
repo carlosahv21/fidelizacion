@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { copyText } from '@/lib/clipboard';
 
 /** Muestra la contraseña temporal una sola vez, con botón para copiarla (FID-13). */
 export function TemporaryPassword({ name, email, password }) {
@@ -12,7 +13,7 @@ export function TemporaryPassword({ name, email, password }) {
 
     const copy = async (text) => {
         try {
-            await navigator.clipboard.writeText(text);
+            await copyText(text);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {

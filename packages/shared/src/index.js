@@ -82,5 +82,7 @@ export {
     normalizeColombianMobile,
     formatColombianMobile,
     customerSignupSchema,
+    walletShareMessage,
+    whatsappLink,
 } from './customers.js';
 export { CONSENT_VERSION, CONSENT_UPDATED_AT, consentLabel, buildPrivacyPolicy } from './privacy.js';

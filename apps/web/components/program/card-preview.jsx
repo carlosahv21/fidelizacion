@@ -18,7 +18,7 @@ function SampleQr() {
 }
 
 /** Vista previa en vivo de la tarjeta, estilo Wallet (FID-14). El detalle del pase es CardDetailsPreview (FID-15). */
-export function CardPreview({ merchant, values, filled }) {
+export function CardPreview({ merchant, values, filled, hideQr = false }) {
     const bg = /^#[0-9A-Fa-f]{6}$/.test(values.backgroundColor || '') ? values.backgroundColor : '#6A4CE0';
     const fg = readableTextOn(bg);
     const required = Number(values.stampsRequired) || 0;
@@ -52,12 +52,16 @@ export function CardPreview({ merchant, values, filled }) {
                     <div className="text-sm font-semibold break-words">{values.rewardDescription || '—'}</div>
                 </div>
             </div>
-            <div className="flex flex-col items-center gap-1.5 px-4 pt-4 pb-5">
-                <div className="rounded-lg bg-white p-1.5">
-                    <SampleQr />
+            {hideQr ? (
+                <div className="pb-4" />
+            ) : (
+                <div className="flex flex-col items-center gap-1.5 px-4 pt-4 pb-5">
+                    <div className="rounded-lg bg-white p-1.5">
+                        <SampleQr />
+                    </div>
+                    <span className="text-[11px] opacity-75">QR de ejemplo</span>
                 </div>
-                <span className="text-[11px] opacity-75">QR de ejemplo</span>
-            </div>
+            )}
         </div>
     );
 }
