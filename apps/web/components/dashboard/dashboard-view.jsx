@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Loader2 } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Info, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BarList, ColumnChart, Legend } from './charts';
 
@@ -39,24 +39,38 @@ function Delta({ value, previous, range }) {
     );
 }
 
-function Kpi({ label, value, footer, href }) {
+function Kpi({ label, value, footer, href, hint }) {
     const content = (
         <>
             <div className="flex items-start justify-between gap-2 text-[13px] font-medium text-muted-foreground">
-                {label}
+                <span className="inline-flex items-center gap-1">
+                    {label}
+                    {hint && <Info className="size-3.5 opacity-60" aria-hidden />}
+                </span>
                 {href && <ArrowRight className="size-3.5 shrink-0 opacity-0 transition group-hover:opacity-100" aria-hidden />}
             </div>
+            {hint && (
+                <div
+                    role="tooltip"
+                    className="pointer-events-none absolute inset-x-3 top-0 z-10 hidden -translate-y-[calc(100%+6px)] rounded-lg bg-navy px-3 py-2 text-xs font-normal text-white shadow-lg group-focus-within:block group-hover:block"
+                >
+                    {hint}
+                    {href && <div className="mt-1 text-navy-muted">{href.includes('movimientos') ? 'Toca para ver el detalle en Movimientos.' : 'Toca para ver los clientes.'}</div>}
+                </div>
+            )}
             <div className="mt-1 font-display text-[28px] leading-[1.1] font-extrabold">{value.toLocaleString('es-CO')}</div>
             {footer && <div className="mt-1.5 text-xs">{footer}</div>}
         </>
     );
-    const className = 'group rounded-2xl border bg-card px-4 py-3.5';
+    const className = 'group relative rounded-2xl border bg-card px-4 py-3.5';
     return href ? (
         <Link href={href} className={cn(className, 'transition hover:border-accent/50 hover:bg-muted/40')}>
             {content}
         </Link>
     ) : (
-        <div className={className}>{content}</div>
+        <div className={className} tabIndex={hint ? 0 : undefined}>
+            {content}
+        </div>
     );
 }
 
@@ -154,35 +168,35 @@ export function DashboardView({ data, isOwner, range, onRangeChange, loading }) 
                 )}
                 {isOwner && (
                     <Kpi
-                        label="Clientes nuevos"
+                        label="Clientes nuevos" hint="Clientes que se registraron en el periodo, por QR o desde el panel."
                         value={kpis.newCustomers.value}
                         footer={<Delta {...kpis.newCustomers} range={data.range} />}
                         href="/panel/clientes"
                     />
                 )}
-                <Kpi label="Visitas" value={kpis.visits.value} footer={<Delta {...kpis.visits} range={data.range} />} />
+                <Kpi label="Visitas" hint="Cada cliente cuenta una vez por cada día en que recibió sello." value={kpis.visits.value} footer={<Delta {...kpis.visits} range={data.range} />} />
                 <Kpi
-                    label={isOwner ? 'Sellos dados' : 'Sellos del negocio'}
+                    label={isOwner ? 'Sellos dados' : 'Sellos del negocio'} hint="Todos los sellos entregados en el periodo. Los que se deshicieron no cuentan."
                     value={kpis.stamps.value}
                     footer={<Delta {...kpis.stamps} range={data.range} />}
                     href={isOwner ? movimientos('stamp') : undefined}
                 />
                 {isOwner && (
                     <Kpi
-                        label="Premios canjeados"
+                        label="Premios canjeados" hint="Premios entregados en el periodo. Los canjes deshechos no cuentan."
                         value={kpis.redemptions.value}
                         footer={<Delta {...kpis.redemptions} range={data.range} />}
                         href={movimientos('redemption')}
                     />
                 )}
                 <Kpi
-                    label="Premios listos"
+                    label="Premios listos" hint="Tarjetas completas que el cliente todavía no ha canjeado."
                     value={kpis.rewardsReady.value}
                     footer={<span className="text-muted-foreground">Sin reclamar, hoy</span>}
                     href="/panel/clientes?filtro=ready"
                 />
                 {isOwner && (
-                    <Kpi label="Clientes activos" value={kpis.activeCustomers.value} footer={<span className="text-muted-foreground">Con sello en los últimos 30 días</span>} />
+                    <Kpi label="Clientes activos" hint="Clientes que recibieron al menos un sello en los últimos 30 días." value={kpis.activeCustomers.value} footer={<span className="text-muted-foreground">Con sello en los últimos 30 días</span>} />
                 )}
             </div>
 
