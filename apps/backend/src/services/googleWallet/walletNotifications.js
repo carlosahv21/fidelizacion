@@ -7,12 +7,14 @@
 //
 // Cada envío se registra en wallet_notifications con unique(card_id, kind, cycle):
 // primero se reserva la fila y luego se llama a Google, así dos procesos nunca
-// envían la misma notificación. Si Google falla queda 'failed' y no se reintenta.
+// envían la misma notificación. Si Google falla queda 'failed' y se reintenta
+// mientras siga siendo cierta (FID-20); si ya no aplica, queda 'discarded'.
 import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import { findCardForWallet } from '#domains/cards/cards.repository.js';
 import { formatShortDate } from '@rebono/shared';
 import { walletRequest, GoogleWalletApiError } from './googleWallet.client.js';
+import { GIVE_UP_HOURS, retryDelayMinutes } from './walletSyncState.js';
 
 export const NOTIFICATION_KINDS = Object.freeze({
     REWARD_READY: 'reward_ready',
@@ -60,19 +62,7 @@ async function sendCardNotification(merchantId, cardId, kind) {
         if (!reserved) return 'skipped';
         reservationId = reserved.id;
 
-        await walletRequest('POST', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}/addMessage`, {
-            message: {
-                // Único por pase aunque la base se reinicie (en desarrollo pasa).
-                id: `${kind}-${card.cycle}-${Date.now()}`,
-                header: message.header,
-                body: message.body,
-                messageType: 'TEXT_AND_NOTIFY',
-                // El mensaje deja de mostrarse en el pase cuando vence el premio.
-                ...(card.reward_expires_at
-                    ? { displayInterval: { end: { date: new Date(card.reward_expires_at).toISOString() } } }
-                    : {}),
-            },
-        });
+        await postNotification(card, kind, message);
 
         await scoped('wallet_notifications', merchantId)
             .where({ id: reservationId })
@@ -84,11 +74,76 @@ async function sendCardNotification(merchantId, cardId, kind) {
         if (reservationId) {
             await scoped('wallet_notifications', merchantId)
                 .where({ id: reservationId })
-                .update({ status: 'failed', error: String(detail).slice(0, 255) })
+                .update({
+                    status: 'failed',
+                    error: String(detail).slice(0, 255),
+                    attempts: 1,
+                    next_retry_at: knex.raw('now() + make_interval(mins => ?)', [retryDelayMinutes(1)]),
+                })
                 .catch(() => {});
         }
         return 'failed';
     }
+}
+
+function postNotification(card, kind, message) {
+    return walletRequest('POST', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}/addMessage`, {
+        message: {
+            // Único por pase aunque la base se reinicie (en desarrollo pasa).
+            id: `${kind}-${card.cycle}-${Date.now()}`,
+            header: message.header,
+            body: message.body,
+            messageType: 'TEXT_AND_NOTIFY',
+            // El mensaje deja de mostrarse en el pase cuando vence el premio.
+            ...(card.reward_expires_at ? { displayInterval: { end: { date: new Date(card.reward_expires_at).toISOString() } } } : {}),
+        },
+    });
+}
+
+/**
+ * Reintenta los avisos que fallaron (FID-20), solo si siguen siendo ciertos: la
+ * tarjeta sigue en la misma vuelta y el mensaje aplica (p. ej. el premio no se ha
+ * canjeado). Si no, o si pasaron GIVE_UP_HOURS, se descarta.
+ * @returns {Promise<{ sent: number, discarded: number, failed: number }>}
+ */
+export async function retryFailedNotifications(limit = 50) {
+    const rows = await knex('wallet_notifications')
+        .where({ status: 'failed' })
+        .whereNotNull('next_retry_at')
+        .where('next_retry_at', '<=', knex.fn.now())
+        .orderBy('next_retry_at')
+        .limit(limit)
+        .select('id', 'merchant_id', 'card_id', 'kind', 'cycle', 'attempts', 'created_at');
+    const summary = { sent: 0, discarded: 0, failed: 0 };
+
+    for (const row of rows) {
+        const discard = () => knex('wallet_notifications').where({ id: row.id }).update({ status: 'discarded', next_retry_at: null });
+        try {
+            const card = await findCardForWallet(row.merchant_id, row.card_id);
+            const message = card?.google_wallet_object_id && card.cycle === row.cycle ? MESSAGES[row.kind](card) : null;
+            const tooOld = Date.now() - new Date(row.created_at).getTime() >= GIVE_UP_HOURS * 3_600_000;
+            if (!message || tooOld) {
+                await discard();
+                summary.discarded += 1;
+                continue;
+            }
+            await postNotification(card, row.kind, message);
+            await knex('wallet_notifications').where({ id: row.id }).update({ status: 'sent', sent_at: knex.fn.now(), next_retry_at: null, error: null });
+            summary.sent += 1;
+        } catch (err) {
+            const attempts = row.attempts + 1;
+            await knex('wallet_notifications')
+                .where({ id: row.id })
+                .update({
+                    attempts,
+                    error: String(err.message).slice(0, 255),
+                    next_retry_at: knex.raw('now() + make_interval(mins => ?)', [retryDelayMinutes(attempts)]),
+                })
+                .catch(() => {});
+            summary.failed += 1;
+        }
+    }
+    return summary;
 }
 
 /** "¡Completaste tu tarjeta!": al completar la tarjeta. */

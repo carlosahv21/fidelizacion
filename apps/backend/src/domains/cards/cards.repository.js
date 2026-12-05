@@ -72,6 +72,20 @@ export function findCardForWallet(merchantId, id) {
         .first();
 }
 
+/** Estado de sincronización con Wallet de una tarjeta (FID-20). */
+export async function findCardSyncState(merchantId, cardId) {
+    const row = await scoped('cards', merchantId)
+        .where({ id: cardId })
+        .first('google_wallet_object_id', 'wallet_sync_status', 'wallet_synced_at', 'wallet_sync_error');
+    return toWalletSync(row);
+}
+
+/** null si el cliente no ha guardado la tarjeta en Wallet. */
+export function toWalletSync(row) {
+    if (!row?.google_wallet_object_id) return null;
+    return { status: row.wallet_sync_status ?? 'ok', syncedAt: row.wallet_synced_at ?? null, error: row.wallet_sync_error ?? null };
+}
+
 export function setCardGoogleObjectId(merchantId, cardId, objectId) {
     return scoped('cards', merchantId)
         .where({ id: cardId })

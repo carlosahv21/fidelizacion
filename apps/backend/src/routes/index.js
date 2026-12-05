@@ -14,6 +14,7 @@ import programRoutes from '#domains/programs/program.routes.js';
 import transactionsRoutes from '#domains/transactions/transactions.routes.js';
 import dashboardRoutes from '#domains/dashboard/dashboard.routes.js';
 import alertsRoutes from '#domains/alerts/alerts.routes.js';
+import walletSyncRoutes from '#domains/walletSync/walletSync.routes.js';
 
 const router = Router();
 
@@ -29,5 +30,6 @@ router.use('/programs', programRoutes);
 router.use('/transactions', requireRole(ROLES.OWNER), transactionsRoutes);
 router.use('/dashboard', dashboardRoutes);
 router.use('/alerts', requireRole(ROLES.OWNER), alertsRoutes);
+router.use('/wallet-sync', requireRole(ROLES.OWNER), walletSyncRoutes);
 
 export default router;

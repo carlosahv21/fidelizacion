@@ -20,6 +20,7 @@ import { CustomerFormDialog } from '@/components/customers/customer-form-dialog'
 import { useCardShare } from '@/components/customers/use-card-share';
 import { StampDialog } from '@/components/stamps/stamp-dialog';
 import { TransactionsDialog } from '@/components/transactions/transactions-dialog';
+import { WalletSyncLine } from '@/components/wallet/wallet-sync-line';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -117,6 +118,8 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                                 </div>
                             )}
                         </div>
+
+                        <WalletSyncLine cardId={card.id} walletSync={card.walletSync} />
 
                         {share.error && <Alert variant="destructive">{share.error}</Alert>}
 

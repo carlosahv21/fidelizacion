@@ -10,6 +10,7 @@ import { usePanelSession } from '@/lib/session-context';
 import { Alert } from '@/components/ui/alert';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import { AlertsBanner } from '@/components/dashboard/alerts-banner';
+import { WalletSyncBanner } from '@/components/wallet/wallet-sync-banner';
 
 // Accesos rápidos (FID-27).
 const QUICK_ACTIONS = [
@@ -164,6 +165,7 @@ export default function PanelHomePage() {
                 )
             ) : (
                 <>
+                    {isOwner && <WalletSyncBanner />}
                     {isOwner && <AlertsBanner />}
                     <DashboardView data={data} isOwner={isOwner} range={range} onRangeChange={changeRange} loading={state.loading} />
                 </>

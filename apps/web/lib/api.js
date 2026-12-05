@@ -146,6 +146,8 @@ export const cardsApi = {
     correctMigration: (cardId, { quantity, note }) => api(`/cards/${cardId}/migration`, { method: 'PUT', body: { quantity, note } }),
     /** Foto del cartón: se abre en otra pestaña (va con la sesión). */
     migrationPhotoUrl: (cardId, transactionId) => `${API_URL}/cards/${cardId}/migration/${transactionId}/photo`,
+    /** FID-20: reintentar ya la actualización del pase en Wallet. */
+    walletSync: (cardId) => api(`/cards/${cardId}/wallet-sync`, { method: 'POST' }),
     /** Historial de la tarjeta (FID-24). */
     transactions: (cardId, params = {}) => api(`/cards/${cardId}/transactions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]))}`),
     undoRedemption: (cardId, transactionId) => api(`/cards/${cardId}/redemptions/${transactionId}/undo`, { method: 'POST' }),
@@ -172,4 +174,10 @@ export const alertsApi = {
     reviewed: () => api('/alerts/reviewed'),
     /** { key, outcome: 'ok' | 'problem', note?, removeStamps? } */
     review: (payload) => api('/alerts/review', { method: 'POST', body: payload }),
+};
+
+// Estado de sincronización con Google Wallet (FID-20), solo dueño.
+export const walletSyncApi = {
+    summary: () => api('/wallet-sync/summary'),
+    retry: () => api('/wallet-sync/retry', { method: 'POST' }),
 };

@@ -24,6 +24,9 @@ function activeProgramCards(merchantId, trx = knex) {
             'ac.google_wallet_object_id',
             'ap.stamps_required',
             'ac.cycle',
+            'ac.wallet_sync_status',
+            'ac.wallet_synced_at',
+            'ac.wallet_sync_error',
             // FID-26: ya se pasaron los sellos de su tarjeta de cartón (y no se deshizo).
             trx.raw(`EXISTS (
                 SELECT 1 FROM card_transactions m
@@ -54,7 +57,10 @@ function customersWithCard(merchantId, trx = knex) {
             'c.google_wallet_object_id',
             'c.stamps_required',
             'c.cycle',
-            'c.has_migration'
+            'c.has_migration',
+            'c.wallet_sync_status',
+            'c.wallet_synced_at',
+            'c.wallet_sync_error'
         );
 }
 

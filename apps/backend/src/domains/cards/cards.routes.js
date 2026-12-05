@@ -3,7 +3,7 @@ import ApiResponse from '#shared/utils/apiResponse.js';
 import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
-import { listCards, findCardById, addStamps, redeemReward, undoRedemption, undoStamp } from './cards.repository.js';
+import { listCards, findCardById, findCardSyncState, addStamps, redeemReward, undoRedemption, undoStamp } from './cards.repository.js';
 import { ROLES, TRANSACTION_ORIGINS, formatShortDate, isUuid } from '@rebono/shared';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walletNotifications.js';
@@ -104,6 +104,16 @@ router.post('/:id/stamps/:transactionId/undo', asyncHandler(async (req, res) => 
     const result = await undoStamp(req.merchantId, id, transactionId, req.user, { isOwner: req.user.role === ROLES.OWNER });
     const googleSync = await syncCardToWallet(req.merchantId, id);
     ApiResponse.success(res, 200, 'Sello deshecho', { ...result, googleSync });
+}));
+
+// FID-20: reintentar ya la actualización del pase de esta tarjeta (dueño y empleado).
+router.post('/:id/wallet-sync', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    if (!(await findCardById(req.merchantId, id))) throw new AppError(NOT_FOUND, 404, 'NOT_FOUND');
+    const result = await syncCardToWallet(req.merchantId, id);
+    const row = await findCardSyncState(req.merchantId, id);
+    const message = result === 'ok' ? 'Tarjeta al día en Wallet' : result === 'skipped' ? 'El cliente aún no guardó la tarjeta en Wallet' : 'Google no respondió: lo seguiremos intentando';
+    ApiResponse.success(res, 200, message, { result, walletSync: row });
 }));
 
 // FID-24: historial de una tarjeta (dueño y empleado).
