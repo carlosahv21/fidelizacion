@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
-import { loginSchema } from '@rebono/shared';
+import { ROLES, loginSchema } from '@rebono/shared';
 import { authApi } from '@/lib/api';
 import { useSession } from '@/hooks/use-session';
 import { AuthShell } from '@/components/auth/auth-shell';
@@ -15,9 +15,12 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/full-screen-loader';
 
+/** El superadmin trabaja en /admin (FID-35); los comercios, en /panel. */
+const homeFor = (session) => (session?.user?.role === ROLES.SUPERADMIN ? '/admin' : '/panel');
+
 export default function LoginPage() {
     const router = useRouter();
-    const { status } = useSession();
+    const { status, session } = useSession();
     const [serverError, setServerError] = useState(null);
 
     const {
@@ -29,14 +32,14 @@ export default function LoginPage() {
 
     // Con sesión activa no tiene sentido mostrar el login.
     useEffect(() => {
-        if (status === 'authenticated') router.replace('/panel');
-    }, [status, router]);
+        if (status === 'authenticated') router.replace(homeFor(session));
+    }, [status, session, router]);
 
     const onSubmit = async (values) => {
         setServerError(null);
         try {
             const session = await authApi.login(values);
-            router.replace(session?.user?.mustChangePassword ? '/cambiar-contrasena' : '/panel');
+            router.replace(session?.user?.mustChangePassword ? '/cambiar-contrasena' : homeFor(session));
         } catch (err) {
             if (!applyServerFieldErrors(err, setError)) setServerError(err.message);
         }

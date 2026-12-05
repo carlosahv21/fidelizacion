@@ -12,7 +12,8 @@
     "dev:lan": "node scripts/lan.mjs && turbo run dev",
     "build": "turbo run build",
     "migrate": "npm run migrate --workspace=apps/backend",
-    "seed:dev": "npm run seed:dev --workspace=apps/backend"
+    "seed:dev": "npm run seed:dev --workspace=apps/backend",
+    "superadmin": "npm run superadmin --workspace=apps/backend"
   },
   "devDependencies": {
     "turbo": "^2.5.0"

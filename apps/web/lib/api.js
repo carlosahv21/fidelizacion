@@ -187,6 +187,31 @@ export const walletSyncApi = {
     retry: () => api('/wallet-sync/retry', { method: 'POST' }),
 };
 
+// Panel de superadministrador (FID-35).
+const qs = (params) => {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && q.set(k, String(v)));
+    const s = q.toString();
+    return s ? `?${s}` : '';
+};
+export const adminApi = {
+    metrics: () => api('/admin/metrics'),
+    merchants: (params = {}) => api(`/admin/merchants${qs(params)}`),
+    merchant: (id) => api(`/admin/merchants/${id}`),
+    /** { businessName, ownerName, email } */
+    createMerchant: (payload) => api('/admin/merchants', { method: 'POST', body: payload }),
+    suspend: (id, reason) => api(`/admin/merchants/${id}/suspend`, { method: 'POST', body: { reason } }),
+    reactivate: (id, reason) => api(`/admin/merchants/${id}/reactivate`, { method: 'POST', body: { reason } }),
+    resetOwnerPassword: (id) => api(`/admin/merchants/${id}/reset-owner-password`, { method: 'POST' }),
+    walletRetry: (id) => api(`/admin/merchants/${id}/wallet-retry`, { method: 'POST' }),
+    incidents: () => api('/admin/incidents'),
+    notices: () => api('/admin/notices'),
+    /** { title, body?, link?, merchantId?, audience } */
+    createNotice: (payload) => api('/admin/notices', { method: 'POST', body: payload }),
+    deleteNotice: (id) => api(`/admin/notices/${id}`, { method: 'DELETE' }),
+    actions: (params = {}) => api(`/admin/actions${qs(params)}`),
+};
+
 // Notificaciones del panel (FID-48): dueño y empleado.
 export const notificationsApi = {
     list: ({ page = 1, pageSize = 20 } = {}) => api(`/notifications?page=${page}&pageSize=${pageSize}`),

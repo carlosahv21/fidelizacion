@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Menu } from 'lucide-react';
+import { ROLES } from '@rebono/shared';
 import { authApi } from '@/lib/api';
 import { useSession } from '@/hooks/use-session';
 import { SessionContext } from '@/lib/session-context';
@@ -23,12 +24,15 @@ export default function PanelLayout({ children }) {
     const closeMenu = useCallback(() => setMenuOpen(false), []);
 
     const mustChangePassword = Boolean(session?.user?.mustChangePassword);
+    // FID-35: el superadmin no tiene comercio; su lugar es /admin.
+    const isSuperadmin = session?.user?.role === ROLES.SUPERADMIN;
 
     useEffect(() => {
         if (status === 'unauthenticated') router.replace('/ingresar');
         // Contraseña temporal: primero hay que cambiarla (FID-13).
         if (status === 'authenticated' && mustChangePassword) router.replace('/cambiar-contrasena');
-    }, [status, mustChangePassword, router]);
+        else if (status === 'authenticated' && isSuperadmin) router.replace('/admin');
+    }, [status, mustChangePassword, isSuperadmin, router]);
 
     const logout = async () => {
         setLoggingOut(true);
@@ -49,7 +53,7 @@ export default function PanelLayout({ children }) {
         );
     }
 
-    if (status !== 'authenticated' || mustChangePassword) return <FullScreenLoader />;
+    if (status !== 'authenticated' || mustChangePassword || isSuperadmin) return <FullScreenLoader />;
 
     const sidebarProps = { session, onLogout: logout, loggingOut };
 

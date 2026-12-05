@@ -18,7 +18,8 @@
     "start": "node src/app.js",
     "migrate": "node db/migrate.js",
     "migrate:fresh": "node db/migrate.js --fresh",
-    "seed:dev": "node scripts/seedDev.js"
+    "seed:dev": "node scripts/seedDev.js",
+    "superadmin": "node scripts/createSuperadmin.js"
   },
   "dependencies": {
     "@rebono/shared": "*",

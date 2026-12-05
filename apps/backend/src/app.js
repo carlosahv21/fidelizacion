@@ -14,6 +14,9 @@ import { STORAGE_DIR } from '#services/storage/fileStorage.js';
 import authRoutes from '#domains/auth/auth.routes.js';
 import accountRoutes from '#domains/account/account.routes.js';
 import publicRoutes from '#domains/public/public.routes.js';
+import adminRoutes from '#domains/admin/admin.routes.js';
+import { authenticate, requirePasswordChanged, requireRole } from '#shared/middlewares/authMiddleware.js';
+import { ROLES } from '@rebono/shared';
 import { startRewardJobs } from '#services/rewards/rewardJobs.js';
 import { startWalletSyncJob } from '#services/googleWallet/walletSyncJob.js';
 import { startNotificationJobs } from '#services/notifications/notificationJobs.js';
@@ -66,6 +69,8 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/account', accountRoutes);
 app.use('/api/public', publicRoutes);
+// FID-35: panel de superadministrador. Va antes de /api, que exige un usuario de comercio.
+app.use('/api/admin', authenticate, requirePasswordChanged, requireRole(ROLES.SUPERADMIN), adminRoutes);
 app.use('/api', routes);
 
 app.use((req, res) => {
