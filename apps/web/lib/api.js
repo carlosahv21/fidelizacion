@@ -187,6 +187,14 @@ export const walletSyncApi = {
     retry: () => api('/wallet-sync/retry', { method: 'POST' }),
 };
 
+// Notificaciones del panel (FID-48): dueño y empleado.
+export const notificationsApi = {
+    list: ({ page = 1, pageSize = 20 } = {}) => api(`/notifications?page=${page}&pageSize=${pageSize}`),
+    unreadCount: () => api('/notifications/unread-count'),
+    markRead: (id) => api(`/notifications/${id}/read`, { method: 'POST' }),
+    markAllRead: () => api('/notifications/read-all', { method: 'POST' }),
+};
+
 // Clientes inactivos y recordatorios (FID-29 / FID-30), solo dueño.
 export const reactivationApi = {
     preview: () => api('/reactivation/preview'),

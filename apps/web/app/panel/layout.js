@@ -11,6 +11,8 @@ import { Sidebar } from '@/components/panel/sidebar';
 import { MobileNav } from '@/components/panel/mobile-nav';
 import { Alert } from '@/components/ui/alert';
 import { FullScreenLoader } from '@/components/full-screen-loader';
+import { NotificationsProvider } from '@/components/notifications/notifications-context';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 
 // Layout de todo el panel: protege las rutas y pone la barra lateral (mockup 1a).
 export default function PanelLayout({ children }) {
@@ -53,33 +55,36 @@ export default function PanelLayout({ children }) {
 
     return (
         <SessionContext.Provider value={{ ...session, refreshSession: refresh }}>
-            <div className="min-h-dvh md:flex">
-                <aside className="hidden w-[236px] shrink-0 md:block">
-                    <div className="sticky top-0 h-dvh">
-                        <Sidebar {...sidebarProps} />
-                    </div>
-                </aside>
+            <NotificationsProvider>
+                <div className="min-h-dvh md:flex">
+                    <aside className="hidden w-[236px] shrink-0 md:block">
+                        <div className="sticky top-0 h-dvh">
+                            <Sidebar {...sidebarProps} showBell />
+                        </div>
+                    </aside>
 
-                <header className="sticky top-0 z-30 flex items-center gap-3 bg-navy px-4 py-3 md:hidden">
-                    <button
-                        type="button"
-                        onClick={() => setMenuOpen(true)}
-                        aria-label="Abrir menú"
-                        aria-expanded={menuOpen}
-                        className="grid size-10 place-items-center rounded-xl text-white hover:bg-white/5"
-                    >
-                        <Menu className="size-5" aria-hidden />
-                    </button>
-                    <Image src="/brand/rebono-mark.png" alt="" width={176} height={160} className="h-auto w-8" />
-                    <span className="font-display text-lg font-extrabold text-white">Rebono</span>
-                </header>
+                    <header className="sticky top-0 z-30 flex items-center gap-3 bg-navy px-4 py-3 md:hidden">
+                        <button
+                            type="button"
+                            onClick={() => setMenuOpen(true)}
+                            aria-label="Abrir menú"
+                            aria-expanded={menuOpen}
+                            className="grid size-10 place-items-center rounded-xl text-white hover:bg-white/5"
+                        >
+                            <Menu className="size-5" aria-hidden />
+                        </button>
+                        <Image src="/brand/rebono-mark.png" alt="" width={176} height={160} className="h-auto w-8" />
+                        <span className="font-display text-lg font-extrabold text-white">Rebono</span>
+                        <NotificationBell className="ml-auto" />
+                    </header>
 
-                <MobileNav open={menuOpen} onClose={closeMenu}>
-                    <Sidebar {...sidebarProps} onNavigate={closeMenu} />
-                </MobileNav>
+                    <MobileNav open={menuOpen} onClose={closeMenu}>
+                        <Sidebar {...sidebarProps} onNavigate={closeMenu} />
+                    </MobileNav>
 
-                <main className="min-w-0 flex-1 px-4 py-6 md:px-[30px] md:py-[26px]">{children}</main>
-            </div>
+                    <main className="min-w-0 flex-1 px-4 py-6 md:px-[30px] md:py-[26px]">{children}</main>
+                </div>
+            </NotificationsProvider>
         </SessionContext.Provider>
     );
 }
