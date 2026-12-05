@@ -23,6 +23,7 @@ const toMember = (row, currentUserId) => ({
     name: row.name,
     email: row.email,
     role: row.role,
+    phone: row.phone,
     isActive: row.is_active,
     mustChangePassword: row.must_change_password,
     lastLoginAt: row.last_login_at,
@@ -36,7 +37,7 @@ export async function getTeam(merchantId, currentUserId) {
 }
 
 /** Crea el miembro con una contraseña temporal que se devuelve UNA sola vez. */
-export async function addMember(merchantId, currentUserId, { name, email, role }) {
+export async function addMember(merchantId, currentUserId, { name, email, role, phone }) {
     if (await emailExists(email)) throw EMAIL_TAKEN();
 
     const temporaryPassword = generateTemporaryPassword();
@@ -45,7 +46,7 @@ export async function addMember(merchantId, currentUserId, { name, email, role }
     let memberId;
     try {
         memberId = await knex.transaction((trx) =>
-            createUserWithFlags(trx, { merchantId, role, name, email, passwordHash, mustChangePassword: true })
+            createUserWithFlags(trx, { merchantId, role, name, email, passwordHash, mustChangePassword: true, phone })
         );
     } catch (err) {
         if (err.code === '23505' && err.constraint === 'users_email_lower_unique') throw EMAIL_TAKEN();

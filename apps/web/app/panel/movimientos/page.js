@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, Loader2, X } from 'lucide-react';
 import { ROLES, TRANSACTION_TYPE_LABELS } from '@rebono/shared';
 import { teamApi, transactionsApi } from '@/lib/api';
 import { usePanelSession } from '@/lib/session-context';
@@ -32,6 +32,7 @@ const filtersOf = (p) => ({
     to: p.range === 'custom' ? p.to : undefined,
     type: p.type,
     userId: p.userId,
+    cardId: p.cardId,
 });
 
 function Filters({ params, update, members }) {
@@ -76,7 +77,7 @@ function Filters({ params, update, members }) {
 function TransactionsTable() {
     const { params, update, toggleSort, setPage, setPageSize } = useTableParams({
         storageKey: 'rebono.transactions.pageSize',
-        defaults: { sort: 'created_at', dir: 'desc', range: '7d', type: '', userId: '', from: '', to: '' },
+        defaults: { sort: 'created_at', dir: 'desc', range: '7d', type: '', userId: '', from: '', to: '', cardId: '', cardLabel: '' },
     });
     const [members, setMembers] = useState([]);
     const [state, setState] = useState({ loading: true, error: null, items: [], total: 0, firstLoad: true });
@@ -96,6 +97,12 @@ function TransactionsTable() {
         const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
         if (isDate(url.get('from'))) changes.from = url.get('from');
         if (isDate(url.get('to'))) changes.to = url.get('to');
+        // Enlaces de "Actividad para revisar" (FID-25): una persona o una tarjeta.
+        if (/^[0-9a-f-]{36}$/i.test(url.get('userId') ?? '')) changes.userId = url.get('userId');
+        if (/^[0-9a-f-]{36}$/i.test(url.get('cardId') ?? '')) {
+            changes.cardId = url.get('cardId');
+            changes.cardLabel = url.get('cliente') ?? 'un cliente';
+        }
         if (Object.keys(changes).length) update(changes);
     }, [update]);
 
@@ -123,7 +130,7 @@ function TransactionsTable() {
         }
     };
 
-    const filtered = params.range !== 'all' || params.type || params.userId;
+    const filtered = params.range !== 'all' || params.type || params.userId || params.cardId;
 
     return (
         <>
@@ -142,6 +149,19 @@ function TransactionsTable() {
 
             <Card className="gap-0 overflow-hidden py-0">
                 <Filters params={params} update={update} members={members} />
+                {params.cardId && (
+                    <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
+                        <span className="text-muted-foreground">Solo la tarjeta de</span>
+                        <span className="font-semibold">{params.cardLabel}</span>
+                        <button
+                            type="button"
+                            onClick={() => update({ cardId: '', cardLabel: '' })}
+                            className="ml-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs hover:bg-muted"
+                        >
+                            <X className="size-3" aria-hidden /> Quitar
+                        </button>
+                    </div>
+                )}
                 {state.error && <Alert variant="destructive" className="m-3">{state.error}</Alert>}
                 {state.firstLoad ? (
                     <div className="flex items-center gap-2 p-6 text-muted-foreground">

@@ -34,7 +34,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     }
 
     req.session = row;
-    req.user = { id: row.id, role: row.role, name: row.name, email: row.email };
+    req.user = { id: row.id, role: row.role, name: row.name, email: row.email, phone: row.phone ?? null };
     req.merchantId = row.merchant_id; // null para el superadmin
     next();
 });

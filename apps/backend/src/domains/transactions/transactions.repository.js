@@ -64,6 +64,7 @@ function selectRows(query) {
             't.type',
             't.quantity',
             't.origin',
+            't.flag',
             't.note',
             't.created_at',
             't.card_id',

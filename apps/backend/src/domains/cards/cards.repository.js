@@ -1,7 +1,17 @@
 import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import AppError from '#shared/utils/AppError.js';
-import { APP_TIMEZONE, CARD_STATUS, STAMP_MODES, TRANSACTION_ORIGINS, TRANSACTION_TYPES, formatShortDate, stampsLabel } from '@rebono/shared';
+import {
+    APP_TIMEZONE,
+    CARD_STATUS,
+    RECENT_STAMP_MINUTES,
+    ROLES,
+    STAMP_MODES,
+    TRANSACTION_ORIGINS,
+    TRANSACTION_TYPES,
+    formatShortDate,
+    stampsLabel,
+} from '@rebono/shared';
 
 // La tarjeta se filtra por comercio y los joins se atan además por merchant_id;
 // las FKs compuestas ya garantizan que cliente y programa son del mismo comercio.
@@ -88,6 +98,80 @@ export async function stampsGivenToday(cardId, trx = knex) {
 /** Minutos que tiene el equipo para deshacer un sello (FID-22). */
 export const UNDO_WINDOW_MINUTES = 5;
 
+// ── Prevención de fraude (FID-25) ─────────────────────────────────────
+
+const IDEMPOTENCY_CONFLICT = () =>
+    new AppError('Esta operación ya se registró para otra tarjeta. Vuelve a escanear.', 409, 'IDEMPOTENCY_CONFLICT');
+
+/** Movimiento ya registrado con esa clave (null si no hay clave o no existe). */
+function findByIdempotencyKey(merchantId, key, trx) {
+    if (!key) return null;
+    return scoped('card_transactions', merchantId, trx).where({ idempotency_key: key }).first('id', 'card_id', 'type', 'quantity', 'created_at');
+}
+
+/** Respuesta de un sello repetido: el estado actual de la tarjeta, sin sellar otra vez. */
+async function replayedStamp(merchantId, card, repeated, trx) {
+    const program = await scoped('loyalty_programs', merchantId, trx)
+        .where({ id: card.program_id })
+        .first('stamps_required', 'stamp_mode', 'max_stamps_per_day');
+    return {
+        transactionId: repeated.id,
+        undoableUntil: new Date(new Date(repeated.created_at).getTime() + UNDO_WINDOW_MINUTES * 60_000),
+        cardId: card.id,
+        added: repeated.quantity,
+        currentStamps: card.current_stamps,
+        stampsRequired: program.stamps_required,
+        completed: card.current_stamps >= program.stamps_required,
+        rewardExpiresAt: card.reward_expires_at,
+        stampsToday: await stampsGivenToday(card.id, trx),
+        dailyMax: program.stamp_mode === STAMP_MODES.VISIT ? 1 : program.max_stamps_per_day,
+        replayed: true,
+    };
+}
+
+/** Último sello vigente (no deshecho) de los últimos RECENT_STAMP_MINUTES minutos, con quién lo dio. */
+function recentStamp(merchantId, cardId, trx) {
+    return scoped('card_transactions as t', merchantId, trx)
+        .leftJoin('users as u', function joinUser() {
+            this.on('u.id', 't.user_id').andOn('u.merchant_id', 't.merchant_id');
+        })
+        .where({ 't.card_id': cardId, 't.type': TRANSACTION_TYPES.STAMP })
+        .where('t.created_at', '>', trx.raw('now() - make_interval(mins => ?)', [RECENT_STAMP_MINUTES]))
+        .whereNotExists(function undone() {
+            this.select(trx.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
+        })
+        .orderBy('t.created_at', 'desc')
+        .first('t.created_at', 'u.name as user_name', trx.raw('extract(epoch FROM now() - t.created_at)::int AS seconds_ago'));
+}
+
+/**
+ * ¿Quien sella o canjea es el cliente de la tarjeta? Se compara el celular del
+ * miembro del equipo con el del cliente. Empleado → 403; dueño → 'self_stamp'.
+ */
+async function ownCardFlag(merchantId, cardId, actor, verb, trx) {
+    if (!actor?.id) return null;
+    const row = await scoped('cards as c', merchantId, trx)
+        .join('customers as cu', function joinCustomer() {
+            this.on('cu.id', 'c.customer_id').andOn('cu.merchant_id', 'c.merchant_id');
+        })
+        .join('users as u', function joinUser() {
+            this.on('u.merchant_id', 'c.merchant_id');
+        })
+        .where({ 'c.id': cardId, 'u.id': actor.id })
+        .whereNotNull('u.phone')
+        .whereRaw('u.phone = cu.phone')
+        .first(trx.raw('1 AS own'));
+    if (!row) return null;
+    if (actor.role !== ROLES.OWNER) {
+        throw new AppError(
+            `Esta es tu propia tarjeta: no puedes ${verb}la tú. Pídele a otra persona del equipo que lo haga.`,
+            403,
+            'OWN_CARD'
+        );
+    }
+    return 'self_stamp';
+}
+
 /**
  * Suma sellos a una tarjeta y registra el movimiento, en una transacción.
  * La fila de la tarjeta se bloquea (FOR UPDATE) para que dos sellos
@@ -102,14 +186,22 @@ export const UNDO_WINDOW_MINUTES = 5;
  * Errores: 404 si la tarjeta no es del comercio, 409 si está bloqueada o completa.
  * @param {string|null} userId - Quién selló. null mientras no hay login (FID-11).
  */
-export function addStamps(merchantId, cardId, quantity, userId = null, origin = null) {
+export function addStamps(merchantId, cardId, quantity, actor = null, { origin = null, idempotencyKey = null, confirmRecent = false } = {}) {
+    const userId = actor?.id ?? null;
     return knex.transaction(async (trx) => {
         const card = await scoped('cards', merchantId, trx)
             .where({ id: cardId })
             .forUpdate()
-            .first('id', 'program_id', 'current_stamps', 'status', 'google_wallet_object_id');
+            .first('id', 'program_id', 'current_stamps', 'status', 'google_wallet_object_id', 'reward_expires_at');
 
         if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+
+        // FID-25: la misma petición otra vez (doble toque, reintento) no vuelve a sellar.
+        const repeated = await findByIdempotencyKey(merchantId, idempotencyKey, trx);
+        if (repeated) {
+            if (repeated.card_id !== cardId || repeated.type !== TRANSACTION_TYPES.STAMP) throw IDEMPOTENCY_CONFLICT();
+            return replayedStamp(merchantId, card, repeated, trx);
+        }
 
         if (card.status !== CARD_STATUS.ACTIVE) {
             throw new AppError('La tarjeta está bloqueada', 409, 'CARD_BLOCKED');
@@ -144,6 +236,31 @@ export function addStamps(merchantId, cardId, quantity, userId = null, origin = 
             );
         }
 
+        // FID-25: sello hace menos de 2 minutos. El empleado debe esperar; el dueño confirma.
+        const isOwner = actor?.role === ROLES.OWNER;
+        if (!isOwner || !confirmRecent) {
+            const recent = await recentStamp(merchantId, cardId, trx);
+            if (recent) {
+                const minutes = Math.max(0, Math.floor(recent.seconds_ago / 60));
+                const when = minutes === 0 ? 'hace menos de 1 minuto' : `hace ${minutes} minuto${minutes === 1 ? '' : 's'}`;
+                const data = { lastStampAt: recent.created_at, minutesAgo: minutes, by: recent.user_name ?? null };
+                if (!isOwner) {
+                    throw Object.assign(
+                        new AppError(
+                            `Esta tarjeta recibió un sello ${when}. Espera ${RECENT_STAMP_MINUTES} minutos o pídele al dueño que lo dé.`,
+                            409,
+                            'RECENT_STAMP_BLOCKED'
+                        ),
+                        { data }
+                    );
+                }
+                throw Object.assign(new AppError(`Esta tarjeta recibió un sello ${when}`, 409, 'RECENT_STAMP'), { data });
+            }
+        }
+
+        // FID-25: nadie del equipo se sella a sí mismo; el dueño sí, pero queda marcado.
+        const flag = await ownCardFlag(merchantId, cardId, actor, 'sellar', trx);
+
         const currentStamps = card.current_stamps + added;
         const completed = currentStamps === program.stamps_required;
 
@@ -172,6 +289,8 @@ export function addStamps(merchantId, cardId, quantity, userId = null, origin = 
                 quantity: added,
                 user_id: userId,
                 origin,
+                idempotency_key: idempotencyKey,
+                flag,
             })
             .returning(['id', 'created_at']);
 
@@ -409,6 +528,44 @@ export function undoStamp(merchantId, cardId, transactionId, user, { isOwner }) 
         });
 }
 
+// ── Quitar sellos tras revisar una alerta (FID-25) ────────────────────
+
+/**
+ * El dueño quita sellos de una tarjeta (p. ej. sellos regalados). Queda un ajuste
+ * negativo con la nota en el historial; si baja del premio, el premio deja de estar listo.
+ */
+export function removeStamps(merchantId, cardId, quantity, userId, note) {
+    return knex.transaction(async (trx) => {
+        const card = await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .forUpdate()
+            .first('id', 'program_id', 'current_stamps', 'completed_at');
+        if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+        if (quantity > card.current_stamps) {
+            throw new AppError(`La tarjeta solo tiene ${stampsLabel(card.current_stamps)}`, 409, 'NOT_ENOUGH_STAMPS');
+        }
+        const program = await scoped('loyalty_programs', merchantId, trx).where({ id: card.program_id }).first('stamps_required');
+        const remaining = card.current_stamps - quantity;
+
+        await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .update({
+                current_stamps: remaining,
+                ...(card.completed_at && remaining < program.stamps_required ? { completed_at: null, reward_expires_at: null } : {}),
+                updated_at: trx.fn.now(),
+            });
+        await trx('card_transactions').insert({
+            merchant_id: merchantId,
+            card_id: cardId,
+            type: TRANSACTION_TYPES.ADJUSTMENT,
+            quantity: -quantity,
+            user_id: userId,
+            note: note ? `Revisión: ${note}`.slice(0, 255) : 'Sellos quitados tras revisar una alerta',
+        });
+        return { cardId, removed: quantity, currentStamps: remaining, stampsRequired: program.stamps_required };
+    });
+}
+
 // ── Canje del premio (FID-23) ─────────────────────────────────────────
 
 const formatDay = (date) => formatShortDate(date).slice(0, 5); // 04/12
@@ -418,13 +575,31 @@ const formatDay = (date) => formatShortDate(date).slice(0, 5); // 04/12
  * es la vuelta que vio el panel: si ya cambió, alguien lo canjeó antes (doble clic,
  * dos cajas a la vez) y no se canjea dos veces.
  */
-export function redeemReward(merchantId, cardId, expectedCycle, userId, origin = null) {
+export function redeemReward(merchantId, cardId, expectedCycle, actor, { origin = null, idempotencyKey = null } = {}) {
+    const userId = actor.id;
     return knex.transaction(async (trx) => {
         const card = await scoped('cards', merchantId, trx)
             .where({ id: cardId })
             .forUpdate()
             .first('id', 'program_id', 'current_stamps', 'status', 'completed_at', 'reward_expires_at', 'cycle', 'rewards_redeemed');
         if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+
+        // FID-25: el mismo canje otra vez devuelve el resultado del primero.
+        const repeated = await findByIdempotencyKey(merchantId, idempotencyKey, trx);
+        if (repeated) {
+            if (repeated.card_id !== cardId || repeated.type !== TRANSACTION_TYPES.REDEMPTION) throw IDEMPOTENCY_CONFLICT();
+            const program = await scoped('loyalty_programs', merchantId, trx).where({ id: card.program_id }).first('stamps_required', 'reward_description');
+            return {
+                transactionId: repeated.id,
+                undoableUntil: new Date(new Date(repeated.created_at).getTime() + UNDO_WINDOW_MINUTES * 60_000),
+                cardId,
+                currentStamps: card.current_stamps,
+                stampsRequired: program.stamps_required,
+                rewardsRedeemed: card.rewards_redeemed,
+                rewardDescription: program.reward_description,
+                replayed: true,
+            };
+        }
         if (card.status !== CARD_STATUS.ACTIVE) throw new AppError('La tarjeta está bloqueada', 409, 'CARD_BLOCKED');
 
         const program = await scoped('loyalty_programs', merchantId, trx)
@@ -440,6 +615,8 @@ export function redeemReward(merchantId, cardId, expectedCycle, userId, origin =
         if (card.reward_expires_at && new Date(card.reward_expires_at) <= new Date()) {
             throw new AppError(`El premio venció el ${formatDay(card.reward_expires_at)}`, 409, 'REWARD_EXPIRED');
         }
+
+        const flag = await ownCardFlag(merchantId, cardId, actor, 'canjear', trx);
 
         const remaining = card.current_stamps - program.stamps_required;
         await scoped('cards', merchantId, trx)
@@ -461,6 +638,8 @@ export function redeemReward(merchantId, cardId, expectedCycle, userId, origin =
                 quantity: program.stamps_required,
                 user_id: userId,
                 origin,
+                idempotency_key: idempotencyKey,
+                flag,
                 note: program.reward_description,
                 // Para deshacer el canje tal cual (FID-23).
                 metadata: JSON.stringify({

@@ -28,6 +28,8 @@ const toFormValues = (p) => ({
     city: p.city ?? 'Bogotá',
     instagram: p.instagram ?? '',
     brandColor: p.brandColor ?? '#6A4CE0',
+    openingTime: p.openingTime ?? '',
+    closingTime: p.closingTime ?? '',
 });
 
 // Perfil del establecimiento (FID-12). Solo el dueño entra aquí.
@@ -218,6 +220,16 @@ export default function BusinessProfilePage() {
                             register={register}
                             error={errors.instagram?.message}
                         />
+
+                        <div className="grid gap-2">
+                            <div className="grid grid-cols-2 gap-3">
+                                <FormField id="openingTime" label="Abre (opcional)" type="time" register={register} error={errors.openingTime?.message} />
+                                <FormField id="closingTime" label="Cierra (opcional)" type="time" register={register} error={errors.closingTime?.message} />
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Con el horario te avisamos si alguien sella fuera de él (en Por revisar). Si lo dejas vacío, tomamos de 6:00 a. m. a 10:00 p. m.
+                            </p>
+                        </div>
                     </CardContent>
                 </Card>
 

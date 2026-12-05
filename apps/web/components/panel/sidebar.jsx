@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -12,11 +13,13 @@ import {
     Printer,
     ScanLine,
     History,
+    ShieldAlert,
     Settings,
     Trash2,
     UserRound,
     Users,
 } from 'lucide-react';
+import { alertsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ROLE_LABELS, initialsOf } from '@/lib/session-context';
 import { ROLES } from '@rebono/shared';
@@ -40,6 +43,7 @@ const MAIN_NAV = [
 const secondaryNav = (role) =>
     role === ROLES.OWNER
         ? [
+              { label: 'Por revisar', icon: ShieldAlert, href: '/panel/actividad', badge: 'alerts' },
               { label: 'Movimientos', icon: History, href: '/panel/movimientos' },
               { label: 'Equipo', icon: UserRound, href: '/panel/equipo' },
               { label: 'Configuración', icon: Settings, href: '/panel/configuracion' },
@@ -47,7 +51,7 @@ const secondaryNav = (role) =>
           ]
         : [];
 
-function NavItem({ item, active, onNavigate }) {
+function NavItem({ item, active, onNavigate, count }) {
     const Icon = item.icon;
     const base = 'flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm';
 
@@ -73,14 +77,44 @@ function NavItem({ item, active, onNavigate }) {
         >
             <Icon className="size-[18px] shrink-0" aria-hidden />
             <span className="truncate">{item.label}</span>
+            {count > 0 && (
+                <span className="ml-auto rounded-full bg-amber-400 px-1.5 py-px text-[11px] font-bold text-navy" aria-label={`${count} pendientes`}>
+                    {count}
+                </span>
+            )}
         </Link>
     );
+}
+
+/**
+ * Alertas pendientes para el número del menú (FID-25). Se consulta al cambiar de
+ * página y cuando el dueño revisa una (evento rebono:alerts-changed).
+ */
+function usePendingAlerts(enabled, pathname) {
+    const [count, setCount] = useState(0);
+    useEffect(() => {
+        if (!enabled) return undefined;
+        let alive = true;
+        const load = () =>
+            alertsApi
+                .count()
+                .then((data) => alive && setCount(data.pending))
+                .catch(() => {});
+        load();
+        window.addEventListener('rebono:alerts-changed', load);
+        return () => {
+            alive = false;
+            window.removeEventListener('rebono:alerts-changed', load);
+        };
+    }, [enabled, pathname]);
+    return count;
 }
 
 /** Barra lateral navy del panel (mockup 1a). Se usa fija en escritorio y dentro del panel móvil. */
 export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
     const pathname = usePathname();
     const { user, merchant } = session;
+    const alertCount = usePendingAlerts(user.role === ROLES.OWNER, pathname);
 
     return (
         <div className="flex h-full flex-col gap-1 overflow-y-auto bg-navy px-3.5 py-[22px] text-navy-muted">
@@ -102,7 +136,13 @@ export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
                 ))}
                 {secondaryNav(user.role).length > 0 && <div className="mx-2 my-2.5 h-px bg-navy-border" />}
                 {secondaryNav(user.role).map((item) => (
-                    <NavItem key={item.label} item={item} active={item.href === pathname} onNavigate={onNavigate} />
+                    <NavItem
+                        key={item.label}
+                        item={item}
+                        active={item.href === pathname}
+                        onNavigate={onNavigate}
+                        count={item.badge === 'alerts' ? alertCount : 0}
+                    />
                 ))}
             </nav>
 

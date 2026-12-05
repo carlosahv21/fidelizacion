@@ -52,6 +52,8 @@ const PROFILE_COLUMNS = [
     'instagram',
     'brand_color',
     'logo_path',
+    'opening_time',
+    'closing_time',
 ];
 
 export function findMerchantProfile(merchantId) {
@@ -70,6 +72,8 @@ export function updateMerchantProfile(merchantId, data) {
             city: data.city,
             instagram: data.instagram,
             brand_color: data.brandColor,
+            opening_time: data.openingTime ?? null,
+            closing_time: data.closingTime ?? null,
             updated_at: knex.fn.now(),
         });
 }

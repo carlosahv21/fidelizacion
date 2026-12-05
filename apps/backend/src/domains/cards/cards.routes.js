@@ -4,7 +4,7 @@ import AppError from '#shared/utils/AppError.js';
 import asyncHandler from '#shared/utils/asyncHandler.js';
 import { requireUuidParam } from '#shared/utils/params.js';
 import { listCards, findCardById, addStamps, redeemReward, undoRedemption, undoStamp } from './cards.repository.js';
-import { ROLES, TRANSACTION_ORIGINS, formatShortDate } from '@rebono/shared';
+import { ROLES, TRANSACTION_ORIGINS, formatShortDate, isUuid } from '@rebono/shared';
 import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walletNotifications.js';
 import { lookupCard } from './scan.service.js';
@@ -20,6 +20,13 @@ const ORIGINS = Object.values(TRANSACTION_ORIGINS).filter((o) => o !== TRANSACTI
 function parseOrigin(value) {
     if (value === undefined || value === null || value === '') return null;
     if (!ORIGINS.includes(value)) throw new AppError('origin no es válido', 400, 'INVALID_ORIGIN');
+    return value;
+}
+
+/** idempotencyKey opcional (FID-25): uuid que genera el panel por cada intención de sellar o canjear. */
+function parseIdempotencyKey(value) {
+    if (value === undefined || value === null || value === '') return null;
+    if (!isUuid(value)) throw new AppError('idempotencyKey no es válida', 400, 'INVALID_IDEMPOTENCY_KEY');
     return value;
 }
 
@@ -43,7 +50,10 @@ router.get('/', asyncHandler(async (req, res) => {
 
 // FID-21: escáner de caja. ?code= uuid del QR o código corto de 8 caracteres.
 router.get('/lookup', asyncHandler(async (req, res) => {
-    ApiResponse.success(res, 200, 'Tarjeta', await lookupCard(req.merchantId, req.query.code));
+    const result = await lookupCard(req.merchantId, req.query.code);
+    // FID-25: el panel avisa antes si es la tarjeta de quien está sellando.
+    const ownCard = Boolean(req.user.phone) && req.user.phone === result.customer.phone;
+    ApiResponse.success(res, 200, 'Tarjeta', { ...result, ownCard, viewerRole: req.user.role });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
@@ -67,9 +77,14 @@ router.post('/:id/stamps', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const quantity = parseQuantity(req.body?.quantity);
 
-    const result = await addStamps(req.merchantId, id, quantity, req.user?.id ?? null, parseOrigin(req.body?.origin));
-    const googleSync = await syncCardToWallet(req.merchantId, id);
-    const notification = result.completed ? await notifyRewardReady(req.merchantId, id) : 'skipped';
+    const result = await addStamps(req.merchantId, id, quantity, req.user, {
+        origin: parseOrigin(req.body?.origin),
+        idempotencyKey: parseIdempotencyKey(req.body?.idempotencyKey),
+        confirmRecent: req.body?.confirmRecent === true,
+    });
+    // Repetido (FID-25): ya se sincronizó y notificó la primera vez.
+    const googleSync = result.replayed ? 'skipped' : await syncCardToWallet(req.merchantId, id);
+    const notification = result.completed && !result.replayed ? await notifyRewardReady(req.merchantId, id) : 'skipped';
 
     ApiResponse.success(res, 201, 'Sello registrado', { ...result, googleSync, notification, serverNow: new Date() });
 }));
@@ -96,12 +111,17 @@ router.post('/:id/redeem', asyncHandler(async (req, res) => {
     const id = requireUuidParam(req.params.id, NOT_FOUND);
     const cycle = Number.isInteger(req.body?.cycle) ? req.body.cycle : null;
 
-    const result = await redeemReward(req.merchantId, id, cycle, req.user.id, parseOrigin(req.body?.origin));
-    const googleSync = await syncCardToWallet(req.merchantId, id);
-    const message = await postPassMessage(req.merchantId, id, {
-        header: '¡Disfruta tu premio!',
-        body: `Canjeaste tu premio el ${formatShortDate(new Date()).slice(0, 5)}. ¡Gracias por volver!`,
+    const result = await redeemReward(req.merchantId, id, cycle, req.user, {
+        origin: parseOrigin(req.body?.origin),
+        idempotencyKey: parseIdempotencyKey(req.body?.idempotencyKey),
     });
+    const googleSync = result.replayed ? 'skipped' : await syncCardToWallet(req.merchantId, id);
+    const message = result.replayed
+        ? 'skipped'
+        : await postPassMessage(req.merchantId, id, {
+              header: '¡Disfruta tu premio!',
+              body: `Canjeaste tu premio el ${formatShortDate(new Date()).slice(0, 5)}. ¡Gracias por volver!`,
+          });
     ApiResponse.success(res, 201, 'Premio canjeado', { ...result, googleSync, message, serverNow: new Date() });
 }));
 

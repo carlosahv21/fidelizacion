@@ -54,6 +54,18 @@ const instagram = z
     .nullish()
     .transform((v) => v ?? null);
 
+/** Hora "HH:MM" opcional (FID-25). Vacío → null. */
+const hourField = z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v.slice(0, 5) : null))
+    .refine((v) => v === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(v), 'Escribe la hora como 08:00');
+
+/** Si no hay horario, para las alertas se toma de 6:00 a 22:00. */
+export const DEFAULT_OPENING_TIME = '06:00';
+export const DEFAULT_CLOSING_TIME = '22:00';
+
 export const merchantProfileSchema = z.object({
     name: z
         .string({ error: 'Ingresa el nombre del negocio' })
@@ -79,4 +91,12 @@ export const merchantProfileSchema = z.object({
         .trim()
         .regex(HEX_COLOR, 'El color debe tener el formato #RRGGBB')
         .transform((v) => v.toUpperCase()),
+    openingTime: hourField,
+    closingTime: hourField,
+}).superRefine((v, ctx) => {
+    if (Boolean(v.openingTime) !== Boolean(v.closingTime)) {
+        ctx.addIssue({ code: 'custom', path: [v.openingTime ? 'closingTime' : 'openingTime'], message: 'Escribe la hora de apertura y la de cierre' });
+    } else if (v.openingTime && v.openingTime === v.closingTime) {
+        ctx.addIssue({ code: 'custom', path: ['closingTime'], message: 'La hora de cierre debe ser distinta a la de apertura' });
+    }
 });

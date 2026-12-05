@@ -4,7 +4,7 @@ import knex from '#config/knex.js';
 import { scoped } from '#shared/db/scoped.js';
 import { ROLES } from '@rebono/shared';
 
-const MEMBER_COLUMNS = ['id', 'name', 'email', 'role', 'is_active', 'must_change_password', 'last_login_at', 'created_at'];
+const MEMBER_COLUMNS = ['id', 'name', 'email', 'role', 'phone', 'is_active', 'must_change_password', 'last_login_at', 'created_at'];
 
 export function listMembers(merchantId) {
     return scoped('users', merchantId)
@@ -29,6 +29,7 @@ export async function lockOwners(merchantId, trx) {
 export async function updateMember(merchantId, memberId, changes, trx) {
     const patch = { updated_at: trx.fn.now() };
     if (changes.role !== undefined) patch.role = changes.role;
+    if (changes.phone !== undefined) patch.phone = changes.phone;
     if (changes.isActive !== undefined) {
         patch.is_active = changes.isActive;
         // Desactivar cierra todas sus sesiones abiertas.
