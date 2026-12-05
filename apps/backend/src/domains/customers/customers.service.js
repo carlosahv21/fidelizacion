@@ -36,6 +36,9 @@ export const toCustomerPayload = (row) => ({
               rewardExpiresAt: row.reward_expires_at,
               lastStampAt: row.last_stamp_at,
               rewardsRedeemed: row.rewards_redeemed,
+              // FID-26: la migración del cartón solo va en la primera vuelta y una vez.
+              cycle: row.cycle,
+              hasMigration: Boolean(row.has_migration),
               walletLinkCreated: Boolean(row.google_wallet_object_id),
           }
         : null,

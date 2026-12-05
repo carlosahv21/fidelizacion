@@ -22,7 +22,14 @@ function activeProgramCards(merchantId, trx = knex) {
             'ac.last_stamp_at',
             'ac.rewards_redeemed',
             'ac.google_wallet_object_id',
-            'ap.stamps_required'
+            'ap.stamps_required',
+            'ac.cycle',
+            // FID-26: ya se pasaron los sellos de su tarjeta de cartón (y no se deshizo).
+            trx.raw(`EXISTS (
+                SELECT 1 FROM card_transactions m
+                 WHERE m.card_id = ac.id AND m.type = 'migration'
+                   AND NOT EXISTS (SELECT 1 FROM card_transactions r WHERE r.reverses_transaction_id = m.id)
+            ) AS has_migration`)
         );
 }
 
@@ -45,7 +52,9 @@ function customersWithCard(merchantId, trx = knex) {
             'c.last_stamp_at',
             'c.rewards_redeemed',
             'c.google_wallet_object_id',
-            'c.stamps_required'
+            'c.stamps_required',
+            'c.cycle',
+            'c.has_migration'
         );
 }
 

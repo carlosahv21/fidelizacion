@@ -46,7 +46,7 @@ async function lockCard(merchantId, cardId, trx) {
     const card = await scoped('cards', merchantId, trx)
         .where({ id: cardId })
         .forUpdate()
-        .first('id', 'program_id', 'current_stamps', 'status', 'completed_at');
+        .first('id', 'program_id', 'current_stamps', 'status', 'completed_at', 'cycle');
     if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
     const program = await scoped('loyalty_programs', merchantId, trx)
         .where({ id: card.program_id })
@@ -101,6 +101,15 @@ export function migrateStamps(merchantId, cardId, quantity, actor, { origin = nu
                 }. Si hay un error, el dueño puede corregirlo.`,
                 409,
                 'ALREADY_MIGRATED'
+            );
+        }
+
+        // Solo para quien empieza con la tarjeta digital: si ya canjeó o se le venció un premio, no.
+        if (card.cycle > 0) {
+            throw new AppError(
+                'Este cliente ya canjeó premios con su tarjeta digital: la migración solo es para clientes que empiezan con ella',
+                409,
+                'NOT_FIRST_CYCLE'
             );
         }
 

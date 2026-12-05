@@ -132,7 +132,7 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                                     </>
                                 )}
                             </Button>
-                            {card.currentStamps < card.stampsRequired && (
+                            {card.cycle === 0 && !card.hasMigration && card.currentStamps < card.stampsRequired && (
                                 <Button type="button" variant="outline" onClick={() => setStamping('migration')}>
                                     <FileStack aria-hidden /> Sellos de tarjeta física
                                 </Button>

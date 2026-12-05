@@ -58,7 +58,8 @@ export function StampPanel({ result, onRefresh, origin, autoMigrate = false }) {
     const isOwner = result.viewerRole === ROLES.OWNER;
     const migration = result.migration ?? null;
     const missingForReward = card.stampsRequired - card.currentStamps;
-    const canMigrate = state === 'active' && !migration && missingForReward > 0 && !ownCardBlocked;
+    // Solo en la primera vuelta: un cliente que ya canjeó premios no trae cartón (FID-26).
+    const canMigrate = state === 'active' && !migration && card.cycle === 0 && missingForReward > 0 && !ownCardBlocked;
     const [migrationOpen, setMigrationOpen] = useState(false);
     const [correctOpen, setCorrectOpen] = useState(false);
     const [migrated, setMigrated] = useState(null);
