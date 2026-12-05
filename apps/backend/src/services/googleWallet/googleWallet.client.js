@@ -5,6 +5,9 @@ import jwt from 'jsonwebtoken';
 import { getGoogleWalletConfig } from '#config/googleWallet.js';
 
 const BASE_URL = 'https://walletobjects.googleapis.com/walletobjects/v1';
+// GOOGLE_WALLET_API_URL permite apuntar a otra dirección (p. ej. una que no
+// responde, para probar los reintentos de FID-20 sin desconectar el Mac).
+const apiBaseUrl = () => (process.env.GOOGLE_WALLET_API_URL || BASE_URL).replace(/\/+$/, '');
 const SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
 const SAVE_URL = 'https://pay.google.com/gp/v/save/';
 
@@ -36,7 +39,7 @@ export class GoogleWalletApiError extends Error {
 export async function walletRequest(method, resourcePath, data) {
     const client = getAuthClient();
     try {
-        const res = await client.request({ url: `${BASE_URL}${resourcePath}`, method, data });
+        const res = await client.request({ url: `${apiBaseUrl()}${resourcePath}`, method, data });
         return res.data;
     } catch (err) {
         const status = err.response?.status ?? err.status ?? 0;
