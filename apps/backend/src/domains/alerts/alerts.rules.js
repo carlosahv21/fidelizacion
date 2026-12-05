@@ -21,6 +21,7 @@ export const RULES = {
     NO_QR_SHARE: 0.5, //    …y más de la mitad de sus sellos
     PHONE_GAP: 5, // 16. celulares que difieren en 5 o menos
     QR_SIGNUPS_PER_HOUR: 10, // 17. 10+ registros por QR en una hora
+    MIGRATIONS_PER_DAY: 10, // FID-26: más de 10 tarjetas de cartón pasadas por la misma persona en un día
 };
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -228,8 +229,9 @@ export function evaluate({ txs, undos, cards, customers, users, hours, cycles, p
                 person: person(c.redeemed_by),
             });
         }
-        if (c.stamps > 0 && c.stamps_by_redeemer / c.stamps >= RULES.COLLUSION_SHARE) {
-            const pct = Math.round((c.stamps_by_redeemer / c.stamps) * 100);
+        // Cuentan también los sellos que esa persona pasó del cartón (FID-26).
+        if (c.stamps_total > 0 && c.stamps_by_redeemer / c.stamps_total >= RULES.COLLUSION_SHARE) {
+            const pct = Math.round((c.stamps_by_redeemer / c.stamps_total) * 100);
             out.set(`collusion:${c.redemption_id}`, {
                 key: `collusion:${c.redemption_id}`,
                 kind: 'same_person_redeem',
@@ -377,8 +379,41 @@ export function evaluate({ txs, undos, cards, customers, users, hours, cycles, p
             detail:
                 t.type === 'redemption'
                     ? `${userName(t.user_id)} canjeó el premio de su propia tarjeta el ${ddmm(dayKey(t.created_at))} a las ${formatTime(t.created_at)}.`
-                    : `${userName(t.user_id)} se dio ${stamps(t.quantity)} en su propia tarjeta el ${ddmm(dayKey(t.created_at))} a las ${formatTime(t.created_at)}.`,
+                    : t.type === 'migration'
+                      ? `${userName(t.user_id)} pasó a su propia tarjeta ${stamps(t.quantity)} de una tarjeta de cartón el ${ddmm(dayKey(t.created_at))}.`
+                      : `${userName(t.user_id)} se dio ${stamps(t.quantity)} en su propia tarjeta el ${ddmm(dayKey(t.created_at))} a las ${formatTime(t.created_at)}.`,
             link: cardLink(t.card_id, t.created_at, t.created_at),
+            photo: t.has_photo ? { cardId: t.card_id, transactionId: t.id } : undefined,
+        });
+    }
+
+    // ── Migración de tarjetas de cartón (FID-26) ──────────────────────
+    const migrations = txs.filter((t) => t.type === 'migration' && recent(t.created_at));
+    // Cartón lleno: la migración dejó el premio listo.
+    for (const t of migrations.filter((m) => m.metadata?.completedCard)) {
+        out.set(`migfull:${t.id}`, {
+            key: `migfull:${t.id}`,
+            kind: 'migration_full',
+            at: new Date(t.created_at),
+            title: 'Tarjeta de cartón llena',
+            detail: `${userName(t.user_id)} pasó ${stamps(t.quantity)} del cartón de ${customerName(cardById.get(t.card_id))} el ${ddmm(dayKey(t.created_at))} y su tarjeta quedó con el premio listo.`,
+            link: cardLink(t.card_id, t.created_at, t.created_at),
+            person: person(t.user_id),
+            photo: t.has_photo ? { cardId: t.card_id, transactionId: t.id } : undefined,
+        });
+    }
+    // Muchas tarjetas de cartón pasadas por la misma persona en un día.
+    for (const [key, list] of groupBy(migrations.filter((t) => t.user_id), (t) => `${t.user_id}:${dayKey(t.created_at)}`)) {
+        if (list.length <= RULES.MIGRATIONS_PER_DAY) continue;
+        const [userId, day] = [list[0].user_id, dayKey(list[0].created_at)];
+        out.set(`migmany:${key}`, {
+            key: `migmany:${key}`,
+            kind: 'many_migrations',
+            at: new Date(list[list.length - 1].created_at),
+            title: 'Muchas tarjetas de cartón pasadas',
+            detail: `${userName(userId)} pasó ${list.length} tarjetas de cartón el ${ddmm(day)} (${stamps(list.reduce((s, t) => s + t.quantity, 0))} en total).`,
+            link: { userId, type: 'migration', from: day, to: day },
+            person: person(userId),
         });
     }
 

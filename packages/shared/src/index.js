@@ -25,6 +25,7 @@ export const TRANSACTION_TYPES = Object.freeze({
     REDEMPTION: 'redemption',
     ADJUSTMENT: 'adjustment',
     EXPIRATION: 'expiration', // FID-15: premio vencido sin reclamar; la tarjeta vuelve a 0
+    MIGRATION: 'migration', // FID-26: sellos traídos de la tarjeta de cartón
 });
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -125,6 +126,7 @@ export const TRANSACTION_TYPE_LABELS = Object.freeze({
     redemption: 'Canje',
     expiration: 'Vencimiento',
     adjustment: 'Ajuste',
+    migration: 'Migración',
 });
 
 const _timeFormatter = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true });

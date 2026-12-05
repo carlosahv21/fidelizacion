@@ -7,6 +7,7 @@ import {
     CalendarClock,
     Check,
     Clock,
+    FileStack,
     Gauge,
     Gift,
     Hash,
@@ -55,6 +56,8 @@ const KINDS = {
     consecutive_phones: { icon: Hash, label: 'Celulares casi seguidos' },
     qr_signup_burst: { icon: QrCode, label: 'Muchos registros por QR' },
     self_stamp: { icon: ShieldAlert, label: 'Movimiento en la propia tarjeta' },
+    migration_full: { icon: FileStack, label: 'Tarjeta de cartón llena' },
+    many_migrations: { icon: FileStack, label: 'Muchas tarjetas de cartón pasadas' },
 };
 
 const dateFormat = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short' });
@@ -267,8 +270,20 @@ function PendingList({ items: all, onReview }) {
                         <div className="min-w-0 flex-1">
                             <div className="text-sm font-semibold">{a.title}</div>
                             <div className="text-sm text-muted-foreground">{a.detail}</div>
-                            <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                                <Clock className="size-3" aria-hidden /> {dateFormat.format(new Date(a.at))}
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                <span className="inline-flex items-center gap-1">
+                                    <Clock className="size-3" aria-hidden /> {dateFormat.format(new Date(a.at))}
+                                </span>
+                                {a.photo && (
+                                    <a
+                                        href={cardsApi.migrationPhotoUrl(a.photo.cardId, a.photo.transactionId)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-semibold text-accent hover:underline"
+                                    >
+                                        Ver foto del cartón
+                                    </a>
+                                )}
                             </div>
                         </div>
                         <div className="flex shrink-0 gap-2">

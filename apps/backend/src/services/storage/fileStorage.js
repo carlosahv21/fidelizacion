@@ -30,6 +30,20 @@ export async function deleteFile(relPath) {
     });
 }
 
+/**
+ * Lee un archivo guardado. Solo se sirven en público los logos (/storage/logos);
+ * el resto (p. ej. fotos de tarjetas de cartón, FID-26) pasa por rutas con sesión.
+ */
+export async function readFile(relPath) {
+    if (!relPath) return null;
+    const full = path.join(STORAGE_DIR, relPath);
+    if (!full.startsWith(STORAGE_DIR + path.sep)) return null;
+    return fs.readFile(full).catch((err) => {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+    });
+}
+
 export function publicUrl(relPath) {
     return relPath ? `${PUBLIC_API_URL()}/storage/${relPath}` : null;
 }

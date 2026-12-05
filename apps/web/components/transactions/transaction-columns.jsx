@@ -1,4 +1,5 @@
 import { TRANSACTION_ORIGIN_LABELS, TRANSACTION_TYPE_LABELS, formatShortDate, formatTime } from '@rebono/shared';
+import { cardsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 const TYPE_STYLES = {
@@ -6,6 +7,7 @@ const TYPE_STYLES = {
     redemption: 'bg-success/10 text-success',
     expiration: 'bg-amber-100 text-amber-800',
     adjustment: 'bg-muted text-muted-foreground',
+    migration: 'bg-sky-100 text-sky-800',
 };
 
 function TypeBadge({ type }) {
@@ -27,10 +29,19 @@ function OwnBadge() {
 
 /** Sellos que suma (+) o quita (−) el movimiento. Los ajustes ya traen su signo. */
 const signedQuantity = (t) => {
-    if (t.type === 'stamp') return `+${t.quantity}`;
+    if (t.type === 'stamp' || t.type === 'migration') return `+${t.quantity}`;
     if (t.type === 'adjustment') return t.quantity > 0 ? `+${t.quantity}` : `−${Math.abs(t.quantity)}`;
     return `−${t.quantity}`;
 };
+
+/** FID-26: foto del cartón de una migración (se abre en otra pestaña, con la sesión). */
+function PhotoLink({ t }) {
+    return (
+        <a href={cardsApi.migrationPhotoUrl(t.cardId, t.id)} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-accent hover:underline">
+            Ver foto del cartón
+        </a>
+    );
+}
 
 /** Texto bajo un movimiento deshecho. */
 const undoneText = (t) => `Deshecho por ${t.undone.by ?? 'Sistema'} a las ${formatTime(t.undone.at)}`;
@@ -83,7 +94,8 @@ export function transactionColumns({ withCustomer }) {
                         {t.flag === 'self_stamp' && <OwnBadge />}
                     </span>
                     {t.undone && <span className="text-xs whitespace-nowrap text-muted-foreground">{undoneText(t)}</span>}
-                    {t.type === 'adjustment' && t.note && <span className="max-w-[260px] text-xs text-muted-foreground">{t.note}</span>}
+                    {(t.type === 'adjustment' || t.type === 'migration') && t.note && <span className="max-w-[260px] text-xs text-muted-foreground">{t.note}</span>}
+                    {t.hasPhoto && <PhotoLink t={t} />}
                 </div>
             ),
         },
@@ -121,7 +133,8 @@ export function transactionMobileRow(t, { withCustomer }) {
                 {formatShortDate(t.createdAt)} {formatTime(t.createdAt)} · {t.userName ?? 'Sistema'} · {TRANSACTION_ORIGIN_LABELS[t.origin] ?? '—'}
             </div>
             {t.undone && <div className="text-xs text-muted-foreground">{undoneText(t)}</div>}
-            {t.type === 'adjustment' && t.note && <div className="text-xs text-muted-foreground">{t.note}</div>}
+            {(t.type === 'adjustment' || t.type === 'migration') && t.note && <div className="text-xs text-muted-foreground">{t.note}</div>}
+            {t.hasPhoto && <PhotoLink t={t} />}
         </div>
     );
 }

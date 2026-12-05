@@ -88,6 +88,8 @@ export function SignupForm({ code, merchant, onDone }) {
                 {isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
                 Quiero mi tarjeta
             </Button>
+            {/* FID-26: los sellos del cartón los pasa el negocio, viendo la tarjeta. */}
+            <p className="text-center text-xs text-muted-foreground">¿Tienes tarjeta de cartón? Muéstrala en la caja y te pasamos tus sellos.</p>
         </form>
     );
 }

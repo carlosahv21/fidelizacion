@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Gift, History, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
+import { Check, Copy, FileStack, Gift, History, Loader2, MessageCircle, Pencil, Plus, QrCode, Stamp, Trash2 } from 'lucide-react';
 import {
     CUSTOMER_FILTERS,
     DEFAULT_CUSTOMER_PAGE_SIZE,
@@ -132,6 +132,11 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                                     </>
                                 )}
                             </Button>
+                            {card.currentStamps < card.stampsRequired && (
+                                <Button type="button" variant="outline" onClick={() => setStamping('migration')}>
+                                    <FileStack aria-hidden /> Sellos de tarjeta física
+                                </Button>
+                            )}
                             <Button type="button" onClick={share.sendWhatsapp} disabled={Boolean(share.busy)}>
                                 {share.busy === 'whatsapp' ? <Loader2 className="animate-spin" aria-hidden /> : <MessageCircle aria-hidden />}
                                 Enviar tarjeta por WhatsApp
@@ -155,7 +160,16 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                     <Alert>Este cliente no tiene tarjeta en el programa activo.</Alert>
                 )}
             </CardContent>
-            {card && <StampDialog cardId={card.id} merchant={merchant} open={stamping} onOpenChange={setStamping} onChanged={onChanged} />}
+            {card && (
+                <StampDialog
+                    cardId={card.id}
+                    merchant={merchant}
+                    open={Boolean(stamping)}
+                    onOpenChange={(open) => setStamping(open ? 'stamp' : false)}
+                    onChanged={onChanged}
+                    autoMigrate={stamping === 'migration'}
+                />
+            )}
             {card && <TransactionsDialog cardId={card.id} customerName={customer.name} open={history} onOpenChange={setHistory} />}
         </Card>
     );

@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Gift, Loader2, Minus, Plus, Stamp, Undo2 } from 'lucide-react';
-import { ROLES, STAMP_MODES, stampsLabel } from '@rebono/shared';
+import { FileStack, Gift, Loader2, Minus, Pencil, Plus, Stamp, Undo2 } from 'lucide-react';
+import { ROLES, STAMP_MODES, formatShortDate, stampsLabel } from '@rebono/shared';
 import { cardsApi } from '@/lib/api';
 import { newIdempotencyKey } from '@/lib/ids';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { CorrectMigrationDialog, MigrationDialog } from './migration-dialog';
 
 const mmss = (ms) => {
     const s = Math.max(0, Math.ceil(ms / 1000));
@@ -32,7 +33,7 @@ function useCountdown(deadline) {
  * `result`: respuesta de /cards/lookup. `onRefresh(next)`: tarjeta actualizada tras sellar o deshacer.
  * `origin` (FID-24): desde dónde se hace (escaner_qr, escaner_codigo, escaner_busqueda, clientes).
  */
-export function StampPanel({ result, onRefresh, origin }) {
+export function StampPanel({ result, onRefresh, origin, autoMigrate = false }) {
     const { card, customer, program, today, state } = result;
     const isPurchase = program.stampMode === STAMP_MODES.PURCHASE;
     const [quantity, setQuantity] = useState(1);
@@ -53,6 +54,23 @@ export function StampPanel({ result, onRefresh, origin }) {
     const inFlight = useRef(false);
     const [recentPrompt, setRecentPrompt] = useState(null);
     const ownCardBlocked = result.ownCard && result.viewerRole !== ROLES.OWNER;
+    // Migración de la tarjeta de cartón (FID-26).
+    const isOwner = result.viewerRole === ROLES.OWNER;
+    const migration = result.migration ?? null;
+    const missingForReward = card.stampsRequired - card.currentStamps;
+    const canMigrate = state === 'active' && !migration && missingForReward > 0 && !ownCardBlocked;
+    const [migrationOpen, setMigrationOpen] = useState(false);
+    const [correctOpen, setCorrectOpen] = useState(false);
+    const [migrated, setMigrated] = useState(null);
+    const [migrationNotice, setMigrationNotice] = useState(null);
+    const migratedLeft = useCountdown(migrated?.deadline);
+    const autoOpened = useRef(false);
+    useEffect(() => {
+        if (autoMigrate && canMigrate && !autoOpened.current) {
+            autoOpened.current = true;
+            setMigrationOpen(true);
+        }
+    }, [autoMigrate, canMigrate]);
 
     const max = today.available;
     const qty = Math.min(Math.max(1, quantity), Math.max(1, max));
@@ -148,6 +166,36 @@ export function StampPanel({ result, onRefresh, origin }) {
         }
     };
 
+    const onMigrated = async (res) => {
+        setMigrationOpen(false);
+        setMigrationNotice(null);
+        setLast(null);
+        setMigrated({ ...res, deadline: deadlineOf(res) });
+        await refresh();
+    };
+
+    const undoMigrated = async () => {
+        setError(null);
+        setBusy('undo-migration');
+        try {
+            await cardsApi.undoMigration(card.id, migrated.transactionId);
+            setMigrated(null);
+            setMigrationNotice('Migración deshecha: puedes volver a pasar los sellos con el número correcto.');
+            await refresh();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const onCorrected = async (res) => {
+        setCorrectOpen(false);
+        setMigrated(null);
+        setMigrationNotice(`Migración corregida: ${res.before} → ${res.after}. La tarjeta quedó con ${res.currentStamps} de ${res.stampsRequired}.`);
+        await refresh();
+    };
+
     const undo = async () => {
         setError(null);
         setBusy('undo');
@@ -226,6 +274,29 @@ export function StampPanel({ result, onRefresh, origin }) {
                 </div>
             )}
 
+            {migrated && (
+                <div className="grid gap-3 rounded-xl border border-success/30 bg-success/5 px-4 py-3">
+                    <div className="flex items-start gap-3 text-success">
+                        {migrated.completed ? <Gift className="mt-0.5 size-5 shrink-0" aria-hidden /> : <FileStack className="mt-0.5 size-5 shrink-0" aria-hidden />}
+                        <div>
+                            <div className="font-semibold">
+                                {migrated.completed ? `¡Premio listo! Su cartón estaba lleno` : `Pasamos ${stampsLabel(migrated.migrated)} del cartón`} · {migrated.currentStamps} de{' '}
+                                {migrated.stampsRequired}
+                            </div>
+                            <div className="text-sm">Le dejamos el mensaje en su tarjeta de Wallet. Marca o rompe el cartón.</div>
+                        </div>
+                    </div>
+                    {migratedLeft > 0 && (
+                        <Button type="button" variant="outline" size="sm" onClick={undoMigrated} disabled={Boolean(busy)} className="justify-self-start">
+                            {busy === 'undo-migration' ? <Loader2 className="animate-spin" aria-hidden /> : <Undo2 aria-hidden />}
+                            Deshacer ({mmss(migratedLeft)})
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {migrationNotice && <Alert>{migrationNotice}</Alert>}
+
             {undone && (
                 <Alert>
                     {undone.removed === 1 ? 'Sello deshecho' : `${undone.removed} sellos deshechos`} · {undone.currentStamps} de {undone.stampsRequired}
@@ -260,6 +331,48 @@ export function StampPanel({ result, onRefresh, origin }) {
                         </p>
                     )}
                 </div>
+            )}
+
+            {canMigrate && (
+                <Button type="button" variant="outline" onClick={() => setMigrationOpen(true)} disabled={Boolean(busy)}>
+                    <FileStack aria-hidden /> Pasar sellos de tarjeta física
+                </Button>
+            )}
+            {migration && !migrated && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
+                    <span>
+                        Ya se pasaron {stampsLabel(migration.quantity)} de su tarjeta de cartón ({formatShortDate(migration.at).slice(0, 5)}
+                        {migration.by ? `, ${migration.by}` : ''}).
+                    </span>
+                    {isOwner && (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setCorrectOpen(true)} disabled={Boolean(busy)}>
+                            <Pencil aria-hidden /> Corregir migración
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            <MigrationDialog
+                open={migrationOpen}
+                onOpenChange={setMigrationOpen}
+                cardId={card.id}
+                customerName={customer.name}
+                missing={Math.max(1, missingForReward)}
+                stampsRequired={card.stampsRequired}
+                currentStamps={card.currentStamps}
+                origin={origin}
+                onDone={onMigrated}
+            />
+            {migration && (
+                <CorrectMigrationDialog
+                    open={correctOpen}
+                    onOpenChange={setCorrectOpen}
+                    cardId={card.id}
+                    customerName={customer.name}
+                    migration={migration}
+                    maxStamps={migration.quantity + Math.max(0, missingForReward)}
+                    onDone={onCorrected}
+                />
             )}
 
             <ConfirmDialog

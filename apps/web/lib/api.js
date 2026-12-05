@@ -132,6 +132,20 @@ export const cardsApi = {
     /** Canje del premio (FID-23). cycle = vuelta que se está viendo (evita canjes dobles). */
     redeem: (cardId, cycle, origin, { idempotencyKey } = {}) =>
         api(`/cards/${cardId}/redeem`, { method: 'POST', body: { cycle, origin, idempotencyKey } }),
+    // FID-26: sellos de la tarjeta de cartón (una vez por tarjeta).
+    migrate: (cardId, { quantity, note, photo, origin, idempotencyKey }) => {
+        const form = new FormData();
+        form.append('quantity', String(quantity));
+        if (note) form.append('note', note);
+        if (origin) form.append('origin', origin);
+        if (idempotencyKey) form.append('idempotencyKey', idempotencyKey);
+        if (photo) form.append('photo', photo);
+        return api(`/cards/${cardId}/migration`, { method: 'POST', body: form });
+    },
+    undoMigration: (cardId, transactionId) => api(`/cards/${cardId}/migration/${transactionId}/undo`, { method: 'POST' }),
+    correctMigration: (cardId, { quantity, note }) => api(`/cards/${cardId}/migration`, { method: 'PUT', body: { quantity, note } }),
+    /** Foto del cartón: se abre en otra pestaña (va con la sesión). */
+    migrationPhotoUrl: (cardId, transactionId) => `${API_URL}/cards/${cardId}/migration/${transactionId}/photo`,
     /** Historial de la tarjeta (FID-24). */
     transactions: (cardId, params = {}) => api(`/cards/${cardId}/transactions?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]))}`),
     undoRedemption: (cardId, transactionId) => api(`/cards/${cardId}/redemptions/${transactionId}/undo`, { method: 'POST' }),
