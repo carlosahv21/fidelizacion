@@ -264,7 +264,7 @@ function ReviewedList({ items }) {
     );
 }
 
-/** "Actividad para revisar" en Inicio (FID-25), solo para el dueño. */
+/** Lista de "Actividad para revisar" (FID-25): pendientes y revisadas. Solo dueño. */
 export function ReviewAlerts() {
     const [tab, setTab] = useState('pending');
     const [pending, setPending] = useState({ loading: true, error: null, items: [] });
@@ -300,18 +300,21 @@ export function ReviewAlerts() {
         setReviewing(null);
         setPending((s) => ({ ...s, items: s.items.filter((a) => a.key !== alert.key) }));
         setNotice(result.removed ? `Revisada. Se quitaron ${stampsLabel(result.removed.removed)} a ${alert.link.customerName}.` : 'Alerta revisada.');
+        window.dispatchEvent(new Event('rebono:alerts-changed'));
     };
 
-    if (pending.loading) return null;
+    if (pending.loading) {
+        return (
+            <div className="flex items-center gap-2 py-6 text-muted-foreground">
+                <Loader2 className="size-5 animate-spin text-accent" aria-hidden /> Revisando la actividad…
+            </div>
+        );
+    }
     const count = pending.items.length;
 
     return (
-        <section className={cn('rounded-2xl border px-5 py-4', count > 0 ? 'border-amber-300/70 bg-amber-50/60' : 'bg-card')}>
+        <section className="rounded-2xl border bg-card px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                    {count > 0 ? <ShieldAlert className="size-5 text-amber-700" aria-hidden /> : <ShieldCheck className="size-5 text-success" aria-hidden />}
-                    <h2 className="font-display text-[16px] font-bold">Actividad para revisar</h2>
-                </div>
                 <div role="tablist" className="flex gap-1 rounded-full border bg-card p-0.5 text-sm">
                     {[
                         { value: 'pending', label: `Pendientes${count ? ` (${count})` : ''}` },
@@ -330,11 +333,6 @@ export function ReviewAlerts() {
                     ))}
                 </div>
             </div>
-            {tab === 'pending' && count > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                    Movimientos poco comunes de los últimos 30 días. No significan fraude: revísalos y anota qué pasó.
-                </p>
-            )}
             {pending.error && <p className="mt-2 text-sm text-destructive">{pending.error}</p>}
             {notice && tab === 'pending' && <p className="mt-2 text-sm text-success">{notice}</p>}
             <div className="mt-3">{tab === 'pending' ? <PendingList items={pending.items} onReview={setReviewing} /> : <ReviewedList items={reviewed} />}</div>

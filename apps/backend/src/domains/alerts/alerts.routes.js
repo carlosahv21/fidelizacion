@@ -10,6 +10,11 @@ router.get('/', asyncHandler(async (req, res) => {
     ApiResponse.success(res, 200, 'Actividad para revisar', await getAlerts(req.merchantId));
 }));
 
+// Para el aviso de Inicio y el número del menú.
+router.get('/count', asyncHandler(async (req, res) => {
+    ApiResponse.success(res, 200, 'Pendientes', { pending: (await getAlerts(req.merchantId)).length });
+}));
+
 router.get('/reviewed', asyncHandler(async (req, res) => {
     ApiResponse.success(res, 200, 'Revisadas', await getReviews(req.merchantId));
 }));
