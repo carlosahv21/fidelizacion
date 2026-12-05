@@ -80,6 +80,14 @@ export {
     formatShortDate,
     stampsLabel,
     describeProgramRules,
+    INACTIVE_DAYS_DEFAULT,
+    INACTIVE_DAYS_MIN,
+    INACTIVE_DAYS_MAX,
+    REACTIVATION_MESSAGE_MAX,
+    RECOVERY_WINDOW_DAYS,
+    REACTIVATION_DEFAULTS,
+    REACTIVATION_VARIABLES,
+    renderReactivationMessage,
 } from './programs.js';
 export {
     normalizeColombianMobile,

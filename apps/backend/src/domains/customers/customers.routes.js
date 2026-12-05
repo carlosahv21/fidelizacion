@@ -13,7 +13,8 @@ import {
     customerCreateSchema,
     customerUpdateSchema,
 } from '@rebono/shared';
-import { listCustomersPage } from './customers.repository.js';
+import { listCustomersPage, setCustomerReminders } from './customers.repository.js';
+import AppError from '#shared/utils/AppError.js';
 import {
     createCustomer,
     editCustomer,
@@ -74,6 +75,14 @@ router.get('/trash', ownerOnly, asyncHandler(async (req, res) => {
 
 router.patch('/:id', validateBody(customerUpdateSchema), asyncHandler(async (req, res) => {
     ApiResponse.success(res, 200, 'Cliente actualizado', await editCustomer(req.merchantId, customerId(req), req.body));
+}));
+
+// FID-30: { enabled: false } = el cliente pidió no recibir recordatorios.
+router.patch('/:id/reminders', asyncHandler(async (req, res) => {
+    if (typeof req.body?.enabled !== 'boolean') throw new AppError('Indica si recibe recordatorios', 400, 'INVALID_BODY');
+    const updated = await setCustomerReminders(req.merchantId, customerId(req), req.body.enabled);
+    if (!updated) throw new AppError('Cliente no encontrado', 404, 'NOT_FOUND');
+    ApiResponse.success(res, 200, req.body.enabled ? 'Volverá a recibir recordatorios' : 'Ya no recibirá recordatorios', { noReminders: !req.body.enabled });
 }));
 
 router.delete('/:id', ownerOnly, asyncHandler(async (req, res) => {

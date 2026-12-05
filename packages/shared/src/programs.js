@@ -113,6 +113,43 @@ export function suggestTemplate(category) {
 export const findTemplate = (id) => PROGRAM_TEMPLATES.find((t) => t.id === id) ?? PROGRAM_TEMPLATES.at(-1);
 export const findStampIcon = (id) => STAMP_ICONS.find((i) => i.id === id) ?? STAMP_ICONS[5];
 
+// ── Clientes inactivos y recordatorios (FID-29 / FID-30) ──────────────
+
+export const INACTIVE_DAYS_DEFAULT = 30;
+export const INACTIVE_DAYS_MIN = 7;
+export const INACTIVE_DAYS_MAX = 180;
+export const REACTIVATION_MESSAGE_MAX = 300;
+/** Días para considerar "recuperado" a quien vuelve después de un recordatorio. */
+export const RECOVERY_WINDOW_DAYS = 14;
+
+export const REACTIVATION_DEFAULTS = Object.freeze({
+    withStamps: '¡Te extrañamos, {nombre}! Tienes {sellos} de {total} sellos: te faltan {faltan} para {premio}.',
+    noStamps: '¡Hola, {nombre}! Tu tarjeta en {negocio} te espera: con tu próxima visita empiezas a sumar para {premio}.',
+});
+
+export const REACTIVATION_VARIABLES = ['nombre', 'sellos', 'total', 'faltan', 'premio', 'negocio'];
+
+/** Arma el recordatorio con los datos del cliente. Sin sellos usa el segundo texto. */
+export function renderReactivationMessage({ message, messageEmpty }, { name, stamps, total, reward, business }) {
+    const template = stamps > 0 ? message || REACTIVATION_DEFAULTS.withStamps : messageEmpty || REACTIVATION_DEFAULTS.noStamps;
+    const values = {
+        nombre: (name || '').trim().split(/\s+/)[0] || 'cliente',
+        sellos: String(stamps),
+        total: String(total),
+        faltan: String(Math.max(0, total - stamps)),
+        premio: reward,
+        negocio: business,
+    };
+    return template.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+}
+
+const reactivationText = z
+    .string()
+    .trim()
+    .max(REACTIVATION_MESSAGE_MAX, `El mensaje puede tener hasta ${REACTIVATION_MESSAGE_MAX} caracteres`)
+    .nullish()
+    .transform((v) => v || null);
+
 export const programSchema = z.object({
     name: z
         .string({ error: 'Ingresa el nombre del programa' })
@@ -160,6 +197,16 @@ export const programSchema = z.object({
         .max(CONDITIONS_MAX, `Las condiciones pueden tener hasta ${CONDITIONS_MAX} caracteres`)
         .nullish()
         .transform((v) => v || null),
+    // FID-29 / FID-30
+    inactiveDays: z.coerce
+        .number({ error: 'Indica los días' })
+        .int('Los días deben ser un número entero')
+        .min(INACTIVE_DAYS_MIN, `Mínimo ${INACTIVE_DAYS_MIN} días`)
+        .max(INACTIVE_DAYS_MAX, `Máximo ${INACTIVE_DAYS_MAX} días`)
+        .default(INACTIVE_DAYS_DEFAULT),
+    reactivationEnabled: z.boolean().default(true),
+    reactivationMessage: reactivationText,
+    reactivationMessageEmpty: reactivationText,
 }).superRefine((data, ctx) => {
     // No tiene sentido dar en un día más sellos de los que pide el premio.
     if (data.stampMode === STAMP_MODES.PURCHASE && data.maxStampsPerDay > data.stampsRequired) {

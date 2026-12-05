@@ -158,7 +158,7 @@ export function DashboardView({ data, isOwner, range, onRangeChange, loading }) 
                 <h2 className="font-display text-[18px] font-bold">Hoy</h2>
             )}
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <div className={cn('grid grid-cols-2 gap-3', isOwner ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
                 {!isOwner && data.mine && (
                     <>
                         <Kpi label="Tus sellos" value={data.mine.stamps} footer={<span className="text-muted-foreground">Los que diste tú hoy</span>} />
@@ -196,6 +196,23 @@ export function DashboardView({ data, isOwner, range, onRangeChange, loading }) 
                 />
                 {isOwner && (
                     <Kpi label="Clientes activos" hint="Clientes que recibieron al menos un sello en los últimos 30 días." value={kpis.activeCustomers.value} footer={<span className="text-muted-foreground">Con sello en los últimos 30 días</span>} />
+                )}
+                {isOwner && kpis.inactiveCustomers && (
+                    <Kpi
+                        label="Clientes sin venir"
+                        value={kpis.inactiveCustomers.value}
+                        hint="Llevan más días sin venir de los que configuraste en Programas. Les llega un recordatorio a su Wallet y vuelven a estar activos con su próximo sello."
+                        footer={<span className="text-muted-foreground">Hoy, según tus días en Programas</span>}
+                        href="/panel/clientes?filtro=inactive"
+                    />
+                )}
+                {isOwner && kpis.recoveredCustomers && (
+                    <Kpi
+                        label="Clientes recuperados"
+                        value={kpis.recoveredCustomers.value}
+                        hint="Volvieron (recibieron un sello) dentro de los 14 días siguientes a un recordatorio."
+                        footer={<Delta {...kpis.recoveredCustomers} range={data.range} />}
+                    />
                 )}
             </div>
 

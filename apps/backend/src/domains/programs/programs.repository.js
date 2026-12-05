@@ -14,6 +14,10 @@ const PROGRAM_COLUMNS = [
     'max_stamps_per_day',
     'reward_expiry_days',
     'conditions',
+    'inactive_days',
+    'reactivation_enabled',
+    'reactivation_message',
+    'reactivation_message_empty',
     'logo_url',
     'is_active',
     'google_wallet_class_id',
@@ -53,6 +57,10 @@ const toRow = (data) => ({
     max_stamps_per_day: data.maxStampsPerDay,
     reward_expiry_days: data.rewardExpiryDays,
     conditions: data.conditions,
+    inactive_days: data.inactiveDays,
+    reactivation_enabled: data.reactivationEnabled,
+    reactivation_message: data.reactivationMessage,
+    reactivation_message_empty: data.reactivationMessageEmpty,
 });
 
 export async function insertProgram(merchantId, data) {

@@ -21,6 +21,8 @@ import { useCardShare } from '@/components/customers/use-card-share';
 import { StampDialog } from '@/components/stamps/stamp-dialog';
 import { TransactionsDialog } from '@/components/transactions/transactions-dialog';
 import { WalletSyncLine } from '@/components/wallet/wallet-sync-line';
+import { ReminderBar } from '@/components/reactivation/reminder-bar';
+import { ReminderSettings } from '@/components/reactivation/reminder-settings';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -37,11 +39,30 @@ const FILTERS = [
     { id: 'all', label: 'Todos' },
     { id: 'ready', label: 'Con premio listo' },
     { id: 'new_month', label: 'Nuevos este mes' },
+    { id: 'inactive', label: 'Sin venir' },
 ];
+
+/** FID-29: a quien está inactivo y no guardó la tarjeta no se le puede enviar nada todavía. */
+const NoWalletBadge = ({ c }) =>
+    c.card?.inactive && !c.card.walletLinkCreated ? (
+        <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">sin Wallet</span>
+    ) : null;
 
 // Columnas de la tabla. sort = clave de orden del API (sin sort: no se ordena por ella).
 const COLUMNS = [
-    { id: 'name', label: 'Nombre', sort: 'name', firstDir: 'asc', className: 'max-w-[220px] truncate font-semibold', cell: (c) => c.name },
+    {
+        id: 'name',
+        label: 'Nombre',
+        sort: 'name',
+        firstDir: 'asc',
+        className: 'max-w-[240px] truncate font-semibold',
+        cell: (c) => (
+            <>
+                {c.name}
+                <NoWalletBadge c={c} />
+            </>
+        ),
+    },
     { id: 'phone', label: 'Celular', className: 'whitespace-nowrap text-muted-foreground', cell: (c) => formatColombianMobile(c.phone) },
     { id: 'stamps', label: 'Sellos', sort: 'stamps', align: 'right', className: 'font-semibold whitespace-nowrap', cell: (c) => stampsText(c.card) },
     { id: 'last_stamp', label: 'Último sello', sort: 'last_stamp', className: 'whitespace-nowrap text-muted-foreground', cell: (c) => formatRelativeDays(c.card?.lastStampAt) ?? '—' },
@@ -51,7 +72,10 @@ const COLUMNS = [
 
 const mobileRow = (c) => (
     <span className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
-        <span className="truncate font-semibold">{c.name}</span>
+        <span className="truncate font-semibold">
+            {c.name}
+            <NoWalletBadge c={c} />
+        </span>
         <span className="text-right text-sm font-semibold">{stampsText(c.card)}</span>
         <span className="text-sm text-muted-foreground">{formatColombianMobile(c.phone)}</span>
         <span className="text-right text-xs whitespace-nowrap text-muted-foreground">Último sello: {formatRelativeDays(c.card?.lastStampAt) ?? '—'}</span>
@@ -120,6 +144,7 @@ function CustomerDetail({ customer, merchant, program, isOwner, onEdit, onTrash,
                         </div>
 
                         <WalletSyncLine cardId={card.id} walletSync={card.walletSync} />
+                        <ReminderSettings customer={customer} card={card} onChanged={onChanged} />
 
                         {share.error && <Alert variant="destructive">{share.error}</Alert>}
 
@@ -300,7 +325,12 @@ export default function CustomersPage() {
 
     const selected = state.items.find((c) => c.id === selectedId);
     const filtering = Boolean(params.q) || params.filter !== 'all';
-    const emptyText = filtering ? 'Ningún cliente coincide con la búsqueda o el filtro.' : 'Aún no tienes clientes. Comparte tu QR o créalos con "Nuevo cliente".';
+    const emptyText =
+        params.filter === 'inactive' && !params.q
+            ? `¡Bien! No hay clientes con más de ${program?.inactiveDays ?? 30} días sin venir.`
+            : filtering
+              ? 'Ningún cliente coincide con la búsqueda o el filtro.'
+              : 'Aún no tienes clientes. Comparte tu QR o créalos con "Nuevo cliente".';
 
     return (
         <div className="flex flex-col gap-[18px]">
@@ -374,6 +404,8 @@ export default function CustomersPage() {
                             </div>
                         </div>
                     </div>
+
+                    {isOwner && params.filter === 'inactive' && <ReminderBar reloadKey={reloadKey} onSent={reload} />}
 
                     <DataTable
                         columns={COLUMNS}

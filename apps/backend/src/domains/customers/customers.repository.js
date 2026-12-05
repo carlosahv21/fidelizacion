@@ -27,6 +27,10 @@ function activeProgramCards(merchantId, trx = knex) {
             'ac.wallet_sync_status',
             'ac.wallet_synced_at',
             'ac.wallet_sync_error',
+            // FID-29: para saber si está inactivo y cuándo se le recordó.
+            'ac.created_at as card_created_at',
+            'ap.inactive_days',
+            trx.raw(`(SELECT max(rm.created_at) FROM reactivation_messages rm WHERE rm.card_id = ac.id AND rm.status = 'sent') AS last_reminder_at`),
             // FID-26: ya se pasaron los sellos de su tarjeta de cartón (y no se deshizo).
             trx.raw(`EXISTS (
                 SELECT 1 FROM card_transactions m
@@ -60,7 +64,10 @@ function customersWithCard(merchantId, trx = knex) {
             'c.has_migration',
             'c.wallet_sync_status',
             'c.wallet_synced_at',
-            'c.wallet_sync_error'
+            'c.wallet_sync_error',
+            'c.last_reminder_at',
+            'cu.no_reminders',
+            trx.raw(`(${INACTIVE_SQL}) AS is_inactive`)
         );
 }
 
@@ -85,7 +92,15 @@ function applySearch(query, q) {
 }
 
 /** Filtros rápidos (FID-28). */
+/**
+ * Inactivo (FID-29): tarjeta activa, sin premio listo y N días (del programa)
+ * sin sello; si nunca recibió uno, N días desde que se creó la tarjeta.
+ */
+const INACTIVE_SQL = `c.card_status = 'active' AND c.current_stamps < c.stamps_required
+    AND coalesce(c.last_stamp_at, c.card_created_at) <= now() - make_interval(days => c.inactive_days)`;
+
 function applyFilter(query, filter) {
+    if (filter === 'inactive') return query.whereRaw(INACTIVE_SQL);
     if (filter === 'ready') return query.whereRaw('c.current_stamps >= c.stamps_required');
     if (filter === 'new_month') {
         return query.where(
@@ -288,4 +303,13 @@ export function listTrashToPurgeAllMerchants(days, limit = 500) {
         .where('deleted_at', '<=', knex.raw('now() - make_interval(days => ?)', [days]))
         .limit(limit)
         .select('id', 'merchant_id');
+}
+
+/** FID-30: activar o apagar los recordatorios de reactivación del cliente. */
+export async function setCustomerReminders(merchantId, customerId, enabled) {
+    const count = await scoped('customers', merchantId)
+        .where({ id: customerId })
+        .whereNull('deleted_at')
+        .update({ no_reminders: !enabled, updated_at: knex.fn.now() });
+    return count > 0;
 }

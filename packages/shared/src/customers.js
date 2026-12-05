@@ -73,7 +73,8 @@ export const TRASH_RETENTION_DAYS = 15;
 export const ANONYMIZED_CUSTOMER_NAME = 'Cliente eliminado';
 
 export const CUSTOMER_SORTS = Object.freeze(['name', 'stamps', 'last_stamp', 'created_at']);
-export const CUSTOMER_FILTERS = Object.freeze(['all', 'ready', 'new_month']);
+// 'inactive' (FID-29): N días sin sello según el programa.
+export const CUSTOMER_FILTERS = Object.freeze(['all', 'ready', 'new_month', 'inactive']);
 export const CUSTOMER_PAGE_SIZES = Object.freeze([10, 25, 50]);
 export const DEFAULT_CUSTOMER_PAGE_SIZE = 25;
 

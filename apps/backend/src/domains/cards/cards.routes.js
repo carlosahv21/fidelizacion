@@ -10,6 +10,7 @@ import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walle
 import { lookupCard } from './scan.service.js';
 import { getTransactions, parseFilters, parsePaging } from '#domains/transactions/transactions.service.js';
 import migrationRoutes from './migration.routes.js';
+import { reminderStatus, sendToCard } from '#domains/reactivation/reactivation.service.js';
 import { migrationStatus } from './migration.repository.js';
 
 const router = Router();
@@ -114,6 +115,26 @@ router.post('/:id/wallet-sync', asyncHandler(async (req, res) => {
     const row = await findCardSyncState(req.merchantId, id);
     const message = result === 'ok' ? 'Tarjeta al día en Wallet' : result === 'skipped' ? 'El cliente aún no guardó la tarjeta en Wallet' : 'Google no respondió: lo seguiremos intentando';
     ApiResponse.success(res, 200, message, { result, walletSync: row });
+}));
+
+// FID-30: recordatorio de reactivación a este cliente (dueño y empleado).
+router.get('/:id/reminder', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    ApiResponse.success(res, 200, 'Recordatorio', await reminderStatus(req.merchantId, id));
+}));
+
+router.post('/:id/reminder', asyncHandler(async (req, res) => {
+    const id = requireUuidParam(req.params.id, NOT_FOUND);
+    const data = await sendToCard(req.merchantId, id, req.user.id);
+    const message =
+        data.result === 'sent'
+            ? 'Recordatorio enviado a su Wallet'
+            : data.result === 'failed'
+              ? 'Google no respondió: intenta de nuevo en unos minutos'
+              : data.result === 'not_inactive'
+                ? 'Este cliente ya no está sin venir'
+                : data.reason ?? 'No se puede enviar ahora';
+    ApiResponse.success(res, 200, message, data);
 }));
 
 // FID-24: historial de una tarjeta (dueño y empleado).
