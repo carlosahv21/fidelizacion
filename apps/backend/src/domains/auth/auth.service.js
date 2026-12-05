@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
-import { MERCHANT_STATUS, ROLES } from '@rebono/shared';
+import { MERCHANT_STATUS, NOTIFICATION_KINDS, ROLES, formatTime } from '@rebono/shared';
+import { notify } from '#domains/notifications/notifications.service.js';
 import { createMerchant } from '#domains/merchants/merchants.repository.js';
 import { publicUrl } from '#services/storage/fileStorage.js';
 import {
@@ -90,6 +91,18 @@ export async function registerOwner({ businessName, ownerName, email, password }
     return findSessionUserById(userId);
 }
 
+/** FID-48: el dueño se entera de que una cuenta de su equipo quedó bloqueada. */
+function notifyLocked(user) {
+    return notify({
+        merchantId: user.merchant_id,
+        kind: NOTIFICATION_KINDS.USER_LOCKED,
+        dedupeKey: `user-locked:${user.id}:${new Date(user.locked_until).toISOString()}`,
+        title: `La cuenta de ${user.name} se bloqueó ${LOGIN_LOCK_MINUTES} minutos`,
+        body: `Se escribió mal la contraseña ${LOGIN_MAX_ATTEMPTS} veces seguidas. Podrá volver a entrar a las ${formatTime(user.locked_until)}.`,
+        link: '/panel/equipo',
+    });
+}
+
 /** Verifica correo y contraseña. Devuelve la fila de sesión o lanza 401/403. */
 export async function login({ email, password }) {
     const row = await findUserForLogin(email);
@@ -99,7 +112,8 @@ export async function login({ email, password }) {
     if (row?.is_locked) throw ACCOUNT_LOCKED();
     if (!row || !row.password_hash || !ok) {
         if (row?.password_hash) {
-            await registerFailedLogin(row.id, { maxAttempts: LOGIN_MAX_ATTEMPTS, lockMinutes: LOGIN_LOCK_MINUTES });
+            const [updated] = await registerFailedLogin(row.id, { maxAttempts: LOGIN_MAX_ATTEMPTS, lockMinutes: LOGIN_LOCK_MINUTES });
+            if (updated?.just_locked && updated.merchant_id) await notifyLocked(updated);
         }
         throw new AppError(INVALID_CREDENTIALS, 401, 'INVALID_CREDENTIALS');
     }

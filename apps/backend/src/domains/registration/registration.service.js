@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
-import { CONSENT_VERSION, MERCHANT_STATUS } from '@rebono/shared';
+import { CONSENT_VERSION, MERCHANT_STATUS, NOTIFICATION_KINDS } from '@rebono/shared';
+import { localDay, notify } from '#domains/notifications/notifications.service.js';
 import { findMerchantProfile, slugify } from '#domains/merchants/merchants.repository.js';
 import { findActiveProgram, findProgram } from '#domains/programs/programs.repository.js';
 import { publicUrl } from '#services/storage/fileStorage.js';
@@ -193,6 +194,17 @@ export async function registerCustomer(code, data) {
             if (err.code === '23505') throw ALREADY_REGISTERED();
             throw err;
         });
+
+    // FID-48: "N clientes nuevos hoy" en la campana del dueño (una por día).
+    await notify({
+        merchantId: link.merchant_id,
+        kind: NOTIFICATION_KINDS.NEW_CUSTOMERS,
+        dedupeKey: `new-customers:${localDay()}`,
+        title: (n) => (n === 1 ? '1 cliente nuevo hoy por el QR' : `${n} clientes nuevos hoy por el QR`),
+        body: 'Se registraron solos escaneando tu QR.',
+        link: '/panel/clientes',
+        mode: 'increment',
+    });
 
     return { firstName: created.customerName.split(' ')[0], cardId: created.cardId, merchantId: link.merchant_id };
 }

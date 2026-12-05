@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
     BarChart3,
+    Bell,
     Gift,
     House,
     Layers,
@@ -26,6 +27,8 @@ import { ROLES } from '@rebono/shared';
 import { MerchantAvatar } from '@/components/panel/merchant-avatar';
 import { RebonoBrand } from '@/components/brand/rebono-brand';
 import { SoonBadge } from '@/components/ui/soon-badge';
+import { NotificationBell } from '@/components/notifications/notification-bell';
+import { useNotifications } from '@/components/notifications/notifications-context';
 
 // Secciones del mockup 1a. Sin href = aún no existe (chip "Pronto").
 const MAIN_NAV = [
@@ -39,17 +42,20 @@ const MAIN_NAV = [
     { label: 'Material promocional', icon: Printer, href: '/panel/material' },
 ];
 
-// Movimientos (FID-24), Equipo (FID-13), Configuración (FID-12) y Papelera (FID-28) son solo del dueño: al empleado no se le muestran.
+// Notificaciones (FID-48) es de todos. Movimientos (FID-24), Equipo (FID-13),
+// Configuración (FID-12) y Papelera (FID-28) son solo del dueño.
+const NOTIFICATIONS_ITEM = { label: 'Notificaciones', icon: Bell, href: '/panel/notificaciones', badge: 'notifications' };
 const secondaryNav = (role) =>
     role === ROLES.OWNER
         ? [
+              NOTIFICATIONS_ITEM,
               { label: 'Por revisar', icon: ShieldAlert, href: '/panel/actividad', badge: 'alerts' },
               { label: 'Movimientos', icon: History, href: '/panel/movimientos' },
               { label: 'Equipo', icon: UserRound, href: '/panel/equipo' },
               { label: 'Configuración', icon: Settings, href: '/panel/configuracion' },
               { label: 'Papelera', icon: Trash2, href: '/panel/papelera' },
           ]
-        : [];
+        : [NOTIFICATIONS_ITEM];
 
 function NavItem({ item, active, onNavigate, count }) {
     const Icon = item.icon;
@@ -110,15 +116,23 @@ function usePendingAlerts(enabled, pathname) {
     return count;
 }
 
-/** Barra lateral navy del panel (mockup 1a). Se usa fija en escritorio y dentro del panel móvil. */
-export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
+/**
+ * Barra lateral navy del panel (mockup 1a). Se usa fija en escritorio y dentro del panel móvil.
+ * showBell: la campana de notificaciones junto al logo (en celular va en el encabezado).
+ */
+export function Sidebar({ session, onLogout, loggingOut, onNavigate, showBell = false }) {
     const pathname = usePathname();
     const { user, merchant } = session;
     const alertCount = usePendingAlerts(user.role === ROLES.OWNER, pathname);
+    const { unread } = useNotifications();
+    const badgeCount = { alerts: alertCount, notifications: unread };
 
     return (
         <div className="flex h-full flex-col gap-1 overflow-y-auto bg-navy px-3.5 py-[22px] text-navy-muted">
-            <RebonoBrand className="px-2 pb-[18px]" />
+            <div className="flex items-start justify-between gap-2 pb-[18px]">
+                <RebonoBrand className="px-2" />
+                {showBell && <NotificationBell />}
+            </div>
 
             {merchant && (
                 <div className="mb-3.5 flex items-center gap-2.5 rounded-xl border border-navy-border px-3 py-2.5">
@@ -141,7 +155,7 @@ export function Sidebar({ session, onLogout, loggingOut, onNavigate }) {
                         item={item}
                         active={item.href === pathname}
                         onNavigate={onNavigate}
-                        count={item.badge === 'alerts' ? alertCount : 0}
+                        count={badgeCount[item.badge] ?? 0}
                     />
                 ))}
             </nav>

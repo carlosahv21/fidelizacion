@@ -9,6 +9,8 @@
 //      TRASH_RETENTION_DAYS días en la papelera.
 //   4. FID-30: recordatorios de reactivación a clientes inactivos (solo de
 //      9 a. m. a 7 p. m. hora de Colombia).
+//   5. FID-48: notificaciones de premios por vencer, resumen semanal de
+//      "Sin venir" y limpieza de notificaciones viejas.
 //
 // Si hay varios backends corriendo, un advisory lock de PostgreSQL deja que solo
 // uno trabaje en cada vuelta. REWARD_JOBS_DISABLED=true lo apaga.
@@ -24,6 +26,7 @@ import {
 import { syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import { notifyRewardExpiring } from '#services/googleWallet/walletNotifications.js';
 import { runAutomaticReminders } from '#domains/reactivation/reactivation.service.js';
+import { runDailyNotices } from '#services/notifications/notificationJobs.js';
 
 // Número fijo que identifica este proceso en pg_try_advisory_xact_lock.
 const LOCK_KEY = 1501500;
@@ -55,7 +58,14 @@ export function runRewardJobs() {
 
         const reactivation = await runAutomaticReminders();
 
-        return { expired, reminded, purged, reactivation };
+        let notifications = null;
+        try {
+            notifications = await runDailyNotices();
+        } catch (err) {
+            console.error(`[Notificaciones] Resúmenes diarios: ${err.message}`);
+        }
+
+        return { expired, reminded, purged, reactivation, notifications };
     });
 }
 
@@ -67,6 +77,7 @@ async function tick() {
         }
         if (result.purged) console.log(`[Papelera] ${result.purged} cliente(s) borrado(s) definitivamente`);
         if (result.reactivation?.sent) console.log(`[Reactivación] ${result.reactivation.sent} recordatorio(s) enviado(s)`);
+        if (result.notifications?.notices) console.log(`[Notificaciones] ${result.notifications.notices} resumen(es) creado(s)`);
     } catch (err) {
         console.error(`[Premios] El proceso programado falló: ${err.message}`);
     }

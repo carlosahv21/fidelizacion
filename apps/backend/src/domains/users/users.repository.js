@@ -69,6 +69,7 @@ export function touchLastLogin(userId) {
 /**
  * Contraseña incorrecta (FID-25): suma un intento y, al llegar a `maxAttempts`,
  * bloquea la cuenta `lockMinutes` minutos y reinicia el contador.
+ * Devuelve [{ id, merchant_id, name, locked_until, just_locked }].
  */
 export function registerFailedLogin(userId, { maxAttempts, lockMinutes }) {
     return knex('users')
@@ -76,7 +77,9 @@ export function registerFailedLogin(userId, { maxAttempts, lockMinutes }) {
         .update({
             failed_login_count: knex.raw('CASE WHEN failed_login_count + 1 >= ? THEN 0 ELSE failed_login_count + 1 END', [maxAttempts]),
             locked_until: knex.raw("CASE WHEN failed_login_count + 1 >= ? THEN now() + make_interval(mins => ?) ELSE locked_until END", [maxAttempts, lockMinutes]),
-        });
+        })
+        // Bloqueada justo ahora = el contador volvió a 0 y quedó un locked_until futuro.
+        .returning(['id', 'merchant_id', 'name', 'locked_until', knex.raw('(failed_login_count = 0 AND locked_until > now()) AS just_locked')]);
 }
 
 /** Incluye password_hash: solo para verificar la contraseña actual. */

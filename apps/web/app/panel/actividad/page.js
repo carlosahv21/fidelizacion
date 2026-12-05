@@ -5,7 +5,7 @@ import { usePanelSession } from '@/lib/session-context';
 import { Alert } from '@/components/ui/alert';
 import { ReviewAlerts } from '@/components/dashboard/review-alerts';
 
-// Reglas que se revisan cada vez que se abre esta página (no hay proceso programado).
+// Reglas que se revisan al abrir esta página; además, cada 10 min se avisan las nuevas en la campana (FID-48).
 const RULES = [
     ['Una tarjeta', [
         'Recibe 3 o más sellos en menos de una hora.',

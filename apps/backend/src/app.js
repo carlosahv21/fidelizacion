@@ -16,6 +16,7 @@ import accountRoutes from '#domains/account/account.routes.js';
 import publicRoutes from '#domains/public/public.routes.js';
 import { startRewardJobs } from '#services/rewards/rewardJobs.js';
 import { startWalletSyncJob } from '#services/googleWallet/walletSyncJob.js';
+import { startNotificationJobs } from '#services/notifications/notificationJobs.js';
 
 // Sin JWT_SECRET no se arranca: las sesiones no serían seguras.
 try {
@@ -78,4 +79,5 @@ app.listen(PORT, () => {
     console.log(`Entorno: ${process.env.NODE_ENV || 'development'}`);
     startRewardJobs();
     startWalletSyncJob();
+    startNotificationJobs();
 });
