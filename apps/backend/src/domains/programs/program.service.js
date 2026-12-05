@@ -26,6 +26,10 @@ export const toProgramPayload = (row) =>
         stampMode: row.stamp_mode,
         maxStampsPerDay: row.max_stamps_per_day,
         rewardExpiryDays: row.reward_expiry_days,
+        inactiveDays: row.inactive_days,
+        reactivationEnabled: row.reactivation_enabled,
+        reactivationMessage: row.reactivation_message,
+        reactivationMessageEmpty: row.reactivation_message_empty,
         conditions: row.conditions,
         inGoogleWallet: Boolean(row.google_wallet_class_id),
     };

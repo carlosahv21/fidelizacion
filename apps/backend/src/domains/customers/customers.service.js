@@ -28,6 +28,8 @@ export const toCustomerPayload = (row) => ({
     birthDate: row.birth_date,
     source: row.source,
     createdAt: row.created_at,
+    // FID-30: pidió no recibir recordatorios.
+    noReminders: Boolean(row.no_reminders),
     card: row.card_id
         ? {
               id: row.card_id,
@@ -43,6 +45,9 @@ export const toCustomerPayload = (row) => ({
               walletLinkCreated: Boolean(row.google_wallet_object_id),
               // FID-20: al día / pendiente / con error (null si no está en Wallet).
               walletSync: toWalletSync(row),
+              // FID-29 / FID-30
+              inactive: Boolean(row.is_inactive),
+              lastReminderAt: row.last_reminder_at ?? null,
           }
         : null,
 });

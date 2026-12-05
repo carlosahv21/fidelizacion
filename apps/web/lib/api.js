@@ -117,6 +117,8 @@ export const customersApi = {
     // Papelera (FID-28), solo dueño.
     moveToTrash: (id) => api(`/customers/${id}`, { method: 'DELETE' }),
     trash: (params = {}) => api(`/customers/trash?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v ?? '')]))}`),
+    /** FID-30: { enabled } = recibe o no recordatorios de reactivación. */
+    setReminders: (id, enabled) => api(`/customers/${id}/reminders`, { method: 'PATCH', body: { enabled } }),
     restore: (id) => api(`/customers/${id}/restore`, { method: 'POST' }),
     purge: (id) => api(`/customers/${id}/permanent`, { method: 'DELETE' }),
 };
@@ -180,4 +182,10 @@ export const alertsApi = {
 export const walletSyncApi = {
     summary: () => api('/wallet-sync/summary'),
     retry: () => api('/wallet-sync/retry', { method: 'POST' }),
+};
+
+// Clientes inactivos y recordatorios (FID-29 / FID-30), solo dueño.
+export const reactivationApi = {
+    preview: () => api('/reactivation/preview'),
+    send: () => api('/reactivation/send', { method: 'POST' }),
 };

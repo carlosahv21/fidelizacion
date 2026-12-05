@@ -89,7 +89,10 @@ export async function snapshot(merchantId) {
         .whereNull('cu.deleted_at')
         .select(
             knex.raw('count(*) FILTER (WHERE c.current_stamps >= p.stamps_required)::int AS "rewardsReady"'),
-            knex.raw("count(*) FILTER (WHERE c.last_stamp_at >= now() - interval '30 days')::int AS \"activeCustomers\"")
+            knex.raw("count(*) FILTER (WHERE c.last_stamp_at >= now() - interval '30 days')::int AS \"activeCustomers\""),
+            // FID-29: misma regla que el filtro "Inactivos" de Clientes.
+            knex.raw(`count(*) FILTER (WHERE c.status = 'active' AND c.current_stamps < p.stamps_required
+                AND coalesce(c.last_stamp_at, c.created_at) <= now() - make_interval(days => p.inactive_days))::int AS "inactiveCustomers"`)
         )
         .first();
     const customers = await scoped('customers as cu', merchantId).whereNull('cu.deleted_at').count('* as total').first();
@@ -163,4 +166,30 @@ export function activityByUser(merchantId, from, to) {
         .groupBy('u.id')
         .orderBy('stamps', 'desc')
         .orderBy('u.name');
+}
+
+/**
+ * FID-30: clientes "recuperados" en la ventana: recibieron un sello (vigente) en
+ * ella, dentro de los RECOVERY_WINDOW_DAYS días siguientes a un recordatorio.
+ */
+export async function recoveredCustomers(merchantId, from, to, windowDays) {
+    const row = await scoped('reactivation_messages as rm', merchantId)
+        .where('rm.status', 'sent')
+        .whereExists(function stampAfter() {
+            this.select(knex.raw('1'))
+                .from('card_transactions as t')
+                .whereRaw('t.card_id = rm.card_id')
+                .where('t.type', 'stamp')
+                .whereNull('t.reverses_transaction_id')
+                .whereNotExists(function undone() {
+                    this.select(knex.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
+                })
+                .whereRaw('t.created_at > rm.created_at')
+                .whereRaw('t.created_at <= rm.created_at + make_interval(days => ?)', [windowDays])
+                .where('t.created_at', '>=', from)
+                .where('t.created_at', '<', to);
+        })
+        .countDistinct('rm.card_id as total')
+        .first();
+    return Number(row?.total ?? 0);
 }

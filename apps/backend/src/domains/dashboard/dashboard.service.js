@@ -1,11 +1,12 @@
 // Dashboard del comercio (FID-27).
-import { ANONYMIZED_CUSTOMER_NAME } from '@rebono/shared';
+import { ANONYMIZED_CUSTOMER_NAME, RECOVERY_WINDOW_DAYS } from '@rebono/shared';
 import {
     activityByDay,
     activityByUser,
     activityTotals,
     newCustomersCount,
     periodBounds,
+    recoveredCustomers,
     signupsByDay,
     snapshot,
     stampsByHour,
@@ -36,13 +37,15 @@ export async function getDashboard(merchantId, { range, isOwner, userId }) {
     const period = isOwner && DASHBOARD_RANGES.includes(range) ? range : 'today';
     const b = await periodBounds(period);
 
-    const [current, previous, newNow, newBefore, snap, hours] = await Promise.all([
+    const [current, previous, newNow, newBefore, snap, hours, recoveredNow, recoveredBefore] = await Promise.all([
         activityTotals(merchantId, b.from, b.to),
         activityTotals(merchantId, b.prevFrom, b.prevTo),
         newCustomersCount(merchantId, b.from, b.to),
         newCustomersCount(merchantId, b.prevFrom, b.prevTo),
         snapshot(merchantId),
         stampsByHour(merchantId, b.from, b.to),
+        recoveredCustomers(merchantId, b.from, b.to, RECOVERY_WINDOW_DAYS),
+        recoveredCustomers(merchantId, b.prevFrom, b.prevTo, RECOVERY_WINDOW_DAYS),
     ]);
 
     const result = {
@@ -57,6 +60,8 @@ export async function getDashboard(merchantId, { range, isOwner, userId }) {
             redemptions: pair(current.redemptions, previous.redemptions),
             rewardsReady: { value: snap.rewardsReady },
             activeCustomers: { value: snap.activeCustomers },
+            inactiveCustomers: { value: snap.inactiveCustomers },
+            recoveredCustomers: pair(recoveredNow, recoveredBefore),
         },
         hours: Array.from({ length: 24 }, (_, hour) => ({ hour, stamps: hours.find((h) => h.hour === hour)?.stamps ?? 0 })),
         daily: null,

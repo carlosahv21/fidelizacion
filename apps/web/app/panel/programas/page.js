@@ -24,6 +24,12 @@ import {
     findTemplate,
     programSchema,
     suggestTemplate,
+    INACTIVE_DAYS_DEFAULT,
+    INACTIVE_DAYS_MAX,
+    INACTIVE_DAYS_MIN,
+    REACTIVATION_DEFAULTS,
+    REACTIVATION_MESSAGE_MAX,
+    renderReactivationMessage,
 } from '@rebono/shared';
 import { merchantApi, programsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -51,6 +57,10 @@ const toFormValues = (p) => ({
     maxStampsPerDay: p.maxStampsPerDay,
     rewardExpiryDays: p.rewardExpiryDays ?? null,
     conditions: p.conditions ?? '',
+    inactiveDays: p.inactiveDays ?? INACTIVE_DAYS_DEFAULT,
+    reactivationEnabled: p.reactivationEnabled ?? true,
+    reactivationMessage: p.reactivationMessage ?? '',
+    reactivationMessageEmpty: p.reactivationMessageEmpty ?? '',
 });
 
 const fromTemplate = (tpl, brandColor) => ({
@@ -63,6 +73,10 @@ const fromTemplate = (tpl, brandColor) => ({
     ...defaultRulesFor(tpl.stampMode),
     rewardExpiryDays: DEFAULT_REWARD_EXPIRY_DAYS,
     conditions: '',
+    inactiveDays: INACTIVE_DAYS_DEFAULT,
+    reactivationEnabled: true,
+    reactivationMessage: '',
+    reactivationMessageEmpty: '',
 });
 
 function TemplateChooser({ suggestedId, onChoose }) {
@@ -140,6 +154,104 @@ function Stepper({ id, value, min, max, onChange, register, label }) {
 }
 
 /** Reglas de fidelización (FID-15): cómo se gana cada sello y cuándo vence el premio. */
+/** Un recordatorio editable con su vista previa (FID-30). */
+function MessageField({ id, label, register, value, placeholder, sample, errors }) {
+    const length = (value || '').length;
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id} className="justify-between">
+                {label}
+                <span className={cn('text-xs font-normal', length > REACTIVATION_MESSAGE_MAX ? 'text-destructive' : 'text-muted-foreground')}>
+                    {length}/{REACTIVATION_MESSAGE_MAX}
+                </span>
+            </Label>
+            <Textarea id={id} rows={2} placeholder={placeholder} aria-invalid={Boolean(errors[id])} {...register(id)} />
+            <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">Así le llega:</span> {sample}
+            </p>
+            {errors[id] && <p className="text-sm text-destructive">{errors[id].message}</p>}
+        </div>
+    );
+}
+
+/** Clientes inactivos y recordatorios de reactivación (FID-29 / FID-30). */
+function InactiveCard({ values, register, setValue, errors, merchantName }) {
+    const enabled = values.reactivationEnabled !== false;
+    const total = Number(values.stampsRequired) || 10;
+    const sampleFor = (stamps) =>
+        renderReactivationMessage(
+            { message: values.reactivationMessage, messageEmpty: values.reactivationMessageEmpty },
+            { name: 'Laura', stamps, total, reward: values.rewardDescription || 'tu premio', business: merchantName || 'tu negocio' }
+        );
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Clientes inactivos</CardTitle>
+                <CardDescription>Cuándo un cliente cuenta como inactivo y qué recordatorio le llega a su Wallet.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5">
+                <div className="grid gap-2">
+                    <Label htmlFor="inactiveDays">Inactivo después de</Label>
+                    <div className="flex items-center gap-2">
+                        <Input
+                            id="inactiveDays"
+                            type="number"
+                            inputMode="numeric"
+                            min={INACTIVE_DAYS_MIN}
+                            max={INACTIVE_DAYS_MAX}
+                            className="w-24"
+                            aria-invalid={Boolean(errors.inactiveDays)}
+                            {...register('inactiveDays')}
+                        />
+                        <span className="text-sm text-muted-foreground">días sin venir</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        Entre {INACTIVE_DAYS_MIN} y {INACTIVE_DAYS_MAX} días. Un café suele usar 21; una barbería, 45.
+                    </p>
+                    {errors.inactiveDays && <p className="text-sm text-destructive">{errors.inactiveDays.message}</p>}
+                </div>
+
+                <label className="flex items-start justify-between gap-3">
+                    <span>
+                        <span className="text-sm font-medium">Enviar recordatorios automáticos</span>
+                        <span className="block text-xs text-muted-foreground">
+                            Al cumplir esos días y, si no vuelve, otra vez al doble. Solo de 9 a. m. a 7 p. m. La pantalla de bloqueo la escribe Google; el texto completo se ve en la tarjeta.
+                        </span>
+                    </span>
+                    <Switch
+                        checked={enabled}
+                        onCheckedChange={(next) => setValue('reactivationEnabled', next, { shouldDirty: true })}
+                        aria-label="Enviar recordatorios automáticos"
+                    />
+                </label>
+
+                <MessageField
+                    id="reactivationMessage"
+                    label="Si tiene sellos"
+                    register={register}
+                    value={values.reactivationMessage}
+                    placeholder={REACTIVATION_DEFAULTS.withStamps}
+                    sample={sampleFor(Math.max(1, Math.floor(total * 0.6)))}
+                    errors={errors}
+                />
+                <MessageField
+                    id="reactivationMessageEmpty"
+                    label="Si todavía no tiene sellos"
+                    register={register}
+                    value={values.reactivationMessageEmpty}
+                    placeholder={REACTIVATION_DEFAULTS.noStamps}
+                    sample={sampleFor(0)}
+                    errors={errors}
+                />
+                <p className="text-xs text-muted-foreground">
+                    Puedes usar {'{nombre}'}, {'{sellos}'}, {'{total}'}, {'{faltan}'}, {'{premio}'} y {'{negocio}'}. Si lo dejas vacío, se usa el texto de ejemplo.
+                </p>
+            </CardContent>
+        </Card>
+    );
+}
+
 function RulesCard({ values, register, setValue, errors }) {
     const required = Number(values.stampsRequired) || STAMPS_MIN;
     // El máximo diario nunca pasa de los sellos que pide el premio.
@@ -296,7 +408,7 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                 onSaved(saved);
                 setNotice(
                     walletSync === 'failed'
-                        ? { type: 'warning', text: 'Programa guardado. No se pudieron actualizar todas las tarjetas en Google Wallet; se intentará de nuevo la próxima vez que guardes.' }
+                        ? { type: 'warning', text: 'Programa guardado. Algunas tarjetas no se pudieron actualizar en Google Wallet todavía; se reintentará solo en unos minutos.' }
                         : { type: 'success', text: walletSync === 'ok' ? 'Programa guardado. Las tarjetas en Google Wallet se actualizaron.' : 'Programa guardado.' }
                 );
             } else {
@@ -371,6 +483,7 @@ function ProgramEditor({ merchant, profile, program, initialValues, onSaved, onC
                     </Card>
 
                     <RulesCard values={values} register={register} setValue={setValue} errors={errors} />
+                    <InactiveCard values={values} register={register} setValue={setValue} errors={errors} merchantName={merchant?.name} />
 
                     <Card>
                         <CardHeader>
