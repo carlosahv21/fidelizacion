@@ -25,6 +25,13 @@ function OwnBadge() {
     );
 }
 
+/** Sellos que suma (+) o quita (−) el movimiento. Los ajustes ya traen su signo. */
+const signedQuantity = (t) => {
+    if (t.type === 'stamp') return `+${t.quantity}`;
+    if (t.type === 'adjustment') return t.quantity > 0 ? `+${t.quantity}` : `−${Math.abs(t.quantity)}`;
+    return `−${t.quantity}`;
+};
+
 /** Texto bajo un movimiento deshecho. */
 const undoneText = (t) => `Deshecho por ${t.undone.by ?? 'Sistema'} a las ${formatTime(t.undone.at)}`;
 
@@ -76,6 +83,7 @@ export function transactionColumns({ withCustomer }) {
                         {t.flag === 'self_stamp' && <OwnBadge />}
                     </span>
                     {t.undone && <span className="text-xs whitespace-nowrap text-muted-foreground">{undoneText(t)}</span>}
+                    {t.type === 'adjustment' && t.note && <span className="max-w-[260px] text-xs text-muted-foreground">{t.note}</span>}
                 </div>
             ),
         },
@@ -85,7 +93,7 @@ export function transactionColumns({ withCustomer }) {
             sort: 'quantity',
             align: 'right',
             className: 'font-semibold whitespace-nowrap',
-            cell: (t) => <span className={struck(t)}>{t.type === 'stamp' ? `+${t.quantity}` : `−${t.quantity}`}</span>,
+            cell: (t) => <span className={struck(t)}>{signedQuantity(t)}</span>,
         },
         { id: 'user', label: 'Quién', className: 'max-w-[160px] truncate text-muted-foreground', cell: (t) => t.userName ?? 'Sistema' },
         {
@@ -107,12 +115,13 @@ export function transactionMobileRow(t, { withCustomer }) {
                     {t.flag === 'self_stamp' && <OwnBadge />}
                     {withCustomer && <span className="truncate font-semibold">{t.customer.name}</span>}
                 </span>
-                <span className={cn('font-semibold', struck(t))}>{t.type === 'stamp' ? `+${t.quantity}` : `−${t.quantity}`}</span>
+                <span className={cn('font-semibold', struck(t))}>{signedQuantity(t)}</span>
             </div>
             <div className="text-xs text-muted-foreground">
                 {formatShortDate(t.createdAt)} {formatTime(t.createdAt)} · {t.userName ?? 'Sistema'} · {TRANSACTION_ORIGIN_LABELS[t.origin] ?? '—'}
             </div>
             {t.undone && <div className="text-xs text-muted-foreground">{undoneText(t)}</div>}
+            {t.type === 'adjustment' && t.note && <div className="text-xs text-muted-foreground">{t.note}</div>}
         </div>
     );
 }

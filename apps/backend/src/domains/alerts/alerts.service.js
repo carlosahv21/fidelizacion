@@ -1,10 +1,13 @@
 // "Actividad para revisar" (FID-25), solo para el dueño.
 import AppError from '#shared/utils/AppError.js';
 import { ANONYMIZED_CUSTOMER_NAME, formatShortDate, formatTime } from '@rebono/shared';
+import { removeStamps } from '#domains/cards/cards.repository.js';
+import { syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
 import {
     activeProgramStamps,
     cardCycles,
-    markReviewed,
+    insertReview,
+    listReviews,
     reviewedKeys,
     selfStamps,
     stampBurstsByUserHour,
@@ -30,13 +33,13 @@ function duration(ms) {
 
 const customerName = (row) => (row.customer_anonymized_at ? ANONYMIZED_CUSTOMER_NAME : row.customer_name);
 
-export async function getAlerts(merchantId) {
-    const [cycles, undos, programStamps, selfRows, reviewed] = await Promise.all([
+/** Todas las alertas de los últimos 30 días, revisadas o no. */
+async function computeAlerts(merchantId) {
+    const [cycles, undos, programStamps, selfRows] = await Promise.all([
         cardCycles(merchantId, WINDOW_DAYS),
         undoneStampsByUserDay(merchantId, WINDOW_DAYS, UNDO_LIMIT),
         activeProgramStamps(merchantId),
         selfStamps(merchantId, WINDOW_DAYS),
-        reviewedKeys(merchantId),
     ]);
     const bursts = programStamps ? await stampBurstsByUserHour(merchantId, WINDOW_DAYS, programStamps * BURST_FACTOR) : [];
     const since = Date.now() - WINDOW_DAYS * DAY_MS;
@@ -77,6 +80,7 @@ export async function getAlerts(merchantId) {
                 title: 'Premio entregado por quien dio los sellos',
                 detail: `${c.redeemer_name} dio el ${pct} % de los sellos de ${name} y también le entregó el premio (${shortDay(c.redeemed_at)}).`,
                 link: { cardId: c.card_id, customerName: name, from: dayOf(first), to: dayOf(c.redeemed_at) },
+                person: { id: c.redeemed_by, name: c.redeemer_name },
             });
         }
     }
@@ -89,6 +93,7 @@ export async function getAlerts(merchantId) {
             title: 'Muchos sellos deshechos',
             detail: `Se deshicieron ${u.undone} sellos de ${u.user_name} el ${u.day.slice(8, 10)}/${u.day.slice(5, 7)}.`,
             link: { userId: u.user_id, type: 'stamp', from: u.day, to: u.day },
+            person: { id: u.user_id, name: u.user_name },
         });
     }
 
@@ -104,6 +109,7 @@ export async function getAlerts(merchantId) {
             title: 'Muchos sellos en una hora',
             detail: `${b.user_name} dio ${b.stamps} sellos el ${day.slice(8, 10)}/${day.slice(5, 7)} entre las ${label(h)} y las ${label(h + 1)}.`,
             link: { userId: b.user_id, type: 'stamp', from: day, to: day },
+            person: { id: b.user_id, name: b.user_name },
         });
     }
 
@@ -121,17 +127,63 @@ export async function getAlerts(merchantId) {
         });
     }
 
-    return alerts
-        .filter((a) => !reviewed.has(a.key))
-        // "p. m." al final ya trae su punto.
-        .map((a) => ({ ...a, detail: a.detail.replace(/\.\.$/, '.') }))
-        .sort((a, b) => b.at - a.at)
-        .slice(0, MAX_ALERTS);
+    // "p. m." al final ya trae su punto.
+    return alerts.map((a) => ({ ...a, detail: a.detail.replace(/\.\.$/, '.') })).sort((a, b) => b.at - a.at);
 }
 
-const KEY_PATTERN = /^(fast|collusion|undos|burst|self):[0-9a-zA-Z:\-T]{1,180}$/;
+/** Pendientes: las que el dueño aún no revisa. */
+export async function getAlerts(merchantId) {
+    const [alerts, reviewed] = await Promise.all([computeAlerts(merchantId), reviewedKeys(merchantId)]);
+    return alerts.filter((a) => !reviewed.has(a.key)).slice(0, MAX_ALERTS);
+}
 
-export async function reviewAlert(merchantId, key, userId) {
-    if (typeof key !== 'string' || !KEY_PATTERN.test(key)) throw new AppError('Alerta no válida', 400, 'INVALID_ALERT');
-    await markReviewed(merchantId, key, userId);
+const OUTCOMES = ['ok', 'problem'];
+const MAX_REMOVE = 50;
+
+/**
+ * Revisa una alerta: "Está bien" o "Hay un problema", con nota opcional. Con
+ * problema y una tarjeta de por medio, puede quitar sellos (queda como ajuste).
+ */
+export async function reviewAlert(merchantId, { key, outcome, note, removeStamps: toRemove }, userId) {
+    if (typeof key !== 'string' || key.length > 200) throw new AppError('Alerta no válida', 400, 'INVALID_ALERT');
+    if (!OUTCOMES.includes(outcome)) throw new AppError('Elige si está bien o si hay un problema', 400, 'INVALID_OUTCOME');
+    const cleanNote = typeof note === 'string' && note.trim() ? note.trim().slice(0, 300) : null;
+    const quantity = toRemove === undefined || toRemove === null || toRemove === 0 ? 0 : Number(toRemove);
+    if (!Number.isInteger(quantity) || quantity < 0 || quantity > MAX_REMOVE) {
+        throw new AppError(`Puedes quitar entre 1 y ${MAX_REMOVE} sellos`, 400, 'INVALID_QUANTITY');
+    }
+
+    // La alerta se busca en el servidor: así la copia del historial y la tarjeta son las reales.
+    const [alerts, reviewed] = await Promise.all([computeAlerts(merchantId), reviewedKeys(merchantId)]);
+    if (reviewed.has(key)) throw new AppError('Esta alerta ya se revisó', 409, 'ALREADY_REVIEWED');
+    const alert = alerts.find((a) => a.key === key);
+    if (!alert) throw new AppError('Esta alerta ya no está activa. Recarga la página.', 404, 'ALERT_NOT_FOUND');
+
+    let removed = null;
+    if (quantity > 0) {
+        if (outcome !== 'problem') throw new AppError('Solo se quitan sellos si hay un problema', 400, 'INVALID_OUTCOME');
+        if (!alert.link.cardId) throw new AppError('Esta alerta no es de una tarjeta', 400, 'NO_CARD');
+        removed = await removeStamps(merchantId, alert.link.cardId, quantity, userId, cleanNote);
+        await syncCardToWallet(merchantId, alert.link.cardId);
+    }
+
+    await insertReview(merchantId, { alert, outcome, note: cleanNote, stampsRemoved: quantity }, userId);
+    return { key, outcome, removed };
+}
+
+/** Historial de alertas revisadas. */
+export async function getReviews(merchantId) {
+    const rows = await listReviews(merchantId);
+    return rows.map((r) => ({
+        id: r.id,
+        kind: r.alert_kind,
+        title: r.alert_title,
+        detail: r.alert_detail,
+        at: r.alert_at,
+        outcome: r.outcome,
+        note: r.note,
+        stampsRemoved: r.stamps_removed,
+        reviewedAt: r.reviewed_at,
+        reviewedBy: r.reviewer_name,
+    }));
 }

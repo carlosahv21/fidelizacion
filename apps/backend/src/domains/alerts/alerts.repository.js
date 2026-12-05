@@ -138,9 +138,32 @@ export async function reviewedKeys(merchantId) {
     return new Set(await scoped('fraud_alert_reviews', merchantId).pluck('alert_key'));
 }
 
-export async function markReviewed(merchantId, key, userId) {
-    await knex('fraud_alert_reviews')
-        .insert({ merchant_id: merchantId, alert_key: key, reviewed_by: userId })
+/** Guarda la revisión con una copia de la alerta. Si ya estaba revisada, no hace nada. */
+export async function insertReview(merchantId, { alert, outcome, note, stampsRemoved }, userId) {
+    const rows = await knex('fraud_alert_reviews')
+        .insert({
+            merchant_id: merchantId,
+            alert_key: alert.key,
+            reviewed_by: userId,
+            outcome,
+            note,
+            stamps_removed: stampsRemoved,
+            alert_kind: alert.kind,
+            alert_title: alert.title,
+            alert_detail: alert.detail.slice(0, 400),
+            alert_at: alert.at,
+        })
         .onConflict(['merchant_id', 'alert_key'])
-        .ignore();
+        .ignore()
+        .returning('id');
+    return rows.length > 0;
+}
+
+/** Historial de "Revisadas", lo más reciente primero. */
+export function listReviews(merchantId, limit = 100) {
+    return scoped('fraud_alert_reviews as r', merchantId)
+        .leftJoin('users as u', 'u.id', 'r.reviewed_by')
+        .orderBy('r.reviewed_at', 'desc')
+        .limit(limit)
+        .select('r.id', 'r.alert_kind', 'r.alert_title', 'r.alert_detail', 'r.alert_at', 'r.outcome', 'r.note', 'r.stamps_removed', 'r.reviewed_at', 'u.name as reviewer_name');
 }

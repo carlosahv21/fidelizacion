@@ -236,15 +236,25 @@ export function addStamps(merchantId, cardId, quantity, actor = null, { origin =
             );
         }
 
-        // FID-25: sello hace menos de 2 minutos → el panel pide confirmar.
-        if (!confirmRecent) {
+        // FID-25: sello hace menos de 2 minutos. El empleado debe esperar; el dueño confirma.
+        const isOwner = actor?.role === ROLES.OWNER;
+        if (!isOwner || !confirmRecent) {
             const recent = await recentStamp(merchantId, cardId, trx);
             if (recent) {
                 const minutes = Math.max(0, Math.floor(recent.seconds_ago / 60));
                 const when = minutes === 0 ? 'hace menos de 1 minuto' : `hace ${minutes} minuto${minutes === 1 ? '' : 's'}`;
-                throw Object.assign(new AppError(`Esta tarjeta recibió un sello ${when}`, 409, 'RECENT_STAMP'), {
-                    data: { lastStampAt: recent.created_at, minutesAgo: minutes, by: recent.user_name ?? null },
-                });
+                const data = { lastStampAt: recent.created_at, minutesAgo: minutes, by: recent.user_name ?? null };
+                if (!isOwner) {
+                    throw Object.assign(
+                        new AppError(
+                            `Esta tarjeta recibió un sello ${when}. Espera ${RECENT_STAMP_MINUTES} minutos o pídele al dueño que lo dé.`,
+                            409,
+                            'RECENT_STAMP_BLOCKED'
+                        ),
+                        { data }
+                    );
+                }
+                throw Object.assign(new AppError(`Esta tarjeta recibió un sello ${when}`, 409, 'RECENT_STAMP'), { data });
             }
         }
 
@@ -516,6 +526,44 @@ export function undoStamp(merchantId, cardId, transactionId, user, { isOwner }) 
             if (err.code === '23505') throw new AppError('Este sello ya se deshizo', 409, 'ALREADY_UNDONE');
             throw err;
         });
+}
+
+// ── Quitar sellos tras revisar una alerta (FID-25) ────────────────────
+
+/**
+ * El dueño quita sellos de una tarjeta (p. ej. sellos regalados). Queda un ajuste
+ * negativo con la nota en el historial; si baja del premio, el premio deja de estar listo.
+ */
+export function removeStamps(merchantId, cardId, quantity, userId, note) {
+    return knex.transaction(async (trx) => {
+        const card = await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .forUpdate()
+            .first('id', 'program_id', 'current_stamps', 'completed_at');
+        if (!card) throw new AppError('Tarjeta no encontrada', 404, 'NOT_FOUND');
+        if (quantity > card.current_stamps) {
+            throw new AppError(`La tarjeta solo tiene ${stampsLabel(card.current_stamps)}`, 409, 'NOT_ENOUGH_STAMPS');
+        }
+        const program = await scoped('loyalty_programs', merchantId, trx).where({ id: card.program_id }).first('stamps_required');
+        const remaining = card.current_stamps - quantity;
+
+        await scoped('cards', merchantId, trx)
+            .where({ id: cardId })
+            .update({
+                current_stamps: remaining,
+                ...(card.completed_at && remaining < program.stamps_required ? { completed_at: null, reward_expires_at: null } : {}),
+                updated_at: trx.fn.now(),
+            });
+        await trx('card_transactions').insert({
+            merchant_id: merchantId,
+            card_id: cardId,
+            type: TRANSACTION_TYPES.ADJUSTMENT,
+            quantity: -quantity,
+            user_id: userId,
+            note: note ? `Revisión: ${note}`.slice(0, 255) : 'Sellos quitados tras revisar una alerta',
+        });
+        return { cardId, removed: quantity, currentStamps: remaining, stampsRequired: program.stamps_required };
+    });
 }
 
 // ── Canje del premio (FID-23) ─────────────────────────────────────────

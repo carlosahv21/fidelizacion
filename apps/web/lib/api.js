@@ -154,5 +154,7 @@ export const dashboardApi = {
 // "Actividad para revisar" (FID-25), solo dueño.
 export const alertsApi = {
     list: () => api('/alerts'),
-    review: (key) => api('/alerts/review', { method: 'POST', body: { key } }),
+    reviewed: () => api('/alerts/reviewed'),
+    /** { key, outcome: 'ok' | 'problem', note?, removeStamps? } */
+    review: (payload) => api('/alerts/review', { method: 'POST', body: payload }),
 };
