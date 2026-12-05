@@ -22,6 +22,9 @@ build/
 *.pem
 service-account*.json
 
+# IP usadas para abrir el panel desde el celular (scripts/lan.mjs)
+.lan-hosts
+
 # Logs
 logs/
 *.log
