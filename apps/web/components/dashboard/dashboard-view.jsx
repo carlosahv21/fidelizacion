@@ -199,10 +199,10 @@ export function DashboardView({ data, isOwner, range, onRangeChange, loading }) 
                 )}
                 {isOwner && kpis.inactiveCustomers && (
                     <Kpi
-                        label="Clientes inactivos"
+                        label="Clientes sin venir"
                         value={kpis.inactiveCustomers.value}
-                        hint="Llevan más días sin venir de los que configuraste en Programas. Les llega un recordatorio a su Wallet."
-                        footer={<span className="text-muted-foreground">Sin venir hace tiempo, hoy</span>}
+                        hint="Llevan más días sin venir de los que configuraste en Programas. Les llega un recordatorio a su Wallet y vuelven a estar activos con su próximo sello."
+                        footer={<span className="text-muted-foreground">Hoy, según tus días en Programas</span>}
                         href="/panel/clientes?filtro=inactive"
                     />
                 )}

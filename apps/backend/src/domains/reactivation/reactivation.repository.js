@@ -6,7 +6,7 @@ import knex from '#config/knex.js';
  * premio listo, cliente en la lista y N días (del programa) sin sello —o desde que
  * se creó la tarjeta si nunca recibió uno—. `merchantId` null = todos los comercios.
  */
-export function inactiveCards({ merchantId = null } = {}) {
+export function inactiveCards({ merchantId = null, cardId = null } = {}) {
     const query = knex('cards as c')
         .join('customers as cu', function joinCustomer() {
             this.on('cu.id', 'c.customer_id').andOn('cu.merchant_id', 'c.merchant_id');
@@ -43,6 +43,7 @@ export function inactiveCards({ merchantId = null } = {}) {
                         WHERE rm.card_id = c.id AND rm.status = 'sent') AS last_sent_at`)
         );
     if (merchantId) query.where('c.merchant_id', merchantId);
+    if (cardId) query.where('c.id', cardId);
     return query;
 }
 

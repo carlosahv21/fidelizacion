@@ -71,7 +71,7 @@ export function ReminderBar({ reloadKey, onSent }) {
                 open={confirm}
                 onOpenChange={setConfirm}
                 title="¿Enviar el recordatorio?"
-                description={`Le llegará una notificación en su tarjeta de Google Wallet a ${people(preview.ready)}. El texto es el de Programas → Clientes inactivos.`}
+                description={`Le llegará una notificación en su tarjeta de Google Wallet a ${people(preview.ready)}. El texto es el de Programas → Clientes que dejan de venir.`}
                 confirmLabel="Sí, enviar"
                 onConfirm={send}
                 busy={busy}

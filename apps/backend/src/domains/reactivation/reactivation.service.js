@@ -99,6 +99,31 @@ export async function previewManual(merchantId) {
     return summary;
 }
 
+const REASONS = {
+    no_wallet: 'No ha guardado su tarjeta en Google Wallet',
+    opted_out: 'Pidió no recibir recordatorios',
+    recent: 'Ya se le envió uno hace menos de 7 días',
+    max: 'Ya recibió 2 recordatorios desde que dejó de venir',
+};
+
+/** ¿Se le puede enviar ahora un recordatorio a esta tarjeta? (detalle del cliente) */
+export async function reminderStatus(merchantId, cardId) {
+    const [card] = await inactiveCards({ merchantId, cardId });
+    if (!card) return { inactive: false, canSend: false, reason: null };
+    const next = nextReminder(card, { source: 'manual' });
+    return { inactive: true, canSend: Boolean(next.sequence), reason: next.sequence ? null : REASONS[next.skip] ?? null };
+}
+
+/** "Enviarle un recordatorio" a un cliente (dueño o empleado). */
+export async function sendToCard(merchantId, cardId, userId) {
+    const [card] = await inactiveCards({ merchantId, cardId });
+    if (!card) return { result: 'not_inactive', ...(await reminderStatus(merchantId, cardId)) };
+    const next = nextReminder(card, { source: 'manual' });
+    if (!next.sequence) return { result: 'skipped', ...(await reminderStatus(merchantId, cardId)) };
+    const result = await send(card, next.sequence, { source: 'manual', userId });
+    return { result, ...(await reminderStatus(merchantId, cardId)) };
+}
+
 /** "Enviar recordatorio ahora" del dueño. */
 export async function sendManual(merchantId, userId) {
     let sent = 0;

@@ -39,7 +39,7 @@ const FILTERS = [
     { id: 'all', label: 'Todos' },
     { id: 'ready', label: 'Con premio listo' },
     { id: 'new_month', label: 'Nuevos este mes' },
-    { id: 'inactive', label: 'Inactivos' },
+    { id: 'inactive', label: 'Sin venir' },
 ];
 
 /** FID-29: a quien está inactivo y no guardó la tarjeta no se le puede enviar nada todavía. */
@@ -327,7 +327,7 @@ export default function CustomersPage() {
     const filtering = Boolean(params.q) || params.filter !== 'all';
     const emptyText =
         params.filter === 'inactive' && !params.q
-            ? `¡Bien! No tienes clientes inactivos (más de ${program?.inactiveDays ?? 30} días sin venir).`
+            ? `¡Bien! No hay clientes con más de ${program?.inactiveDays ?? 30} días sin venir.`
             : filtering
               ? 'Ningún cliente coincide con la búsqueda o el filtro.'
               : 'Aún no tienes clientes. Comparte tu QR o créalos con "Nuevo cliente".';

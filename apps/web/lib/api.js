@@ -148,6 +148,9 @@ export const cardsApi = {
     correctMigration: (cardId, { quantity, note }) => api(`/cards/${cardId}/migration`, { method: 'PUT', body: { quantity, note } }),
     /** Foto del cartón: se abre en otra pestaña (va con la sesión). */
     migrationPhotoUrl: (cardId, transactionId) => `${API_URL}/cards/${cardId}/migration/${transactionId}/photo`,
+    /** FID-30: ¿se le puede enviar un recordatorio? / enviárselo. */
+    reminderStatus: (cardId) => api(`/cards/${cardId}/reminder`),
+    sendReminder: (cardId) => api(`/cards/${cardId}/reminder`, { method: 'POST' }),
     /** FID-20: reintentar ya la actualización del pase en Wallet. */
     walletSync: (cardId) => api(`/cards/${cardId}/wallet-sync`, { method: 'POST' }),
     /** Historial de la tarjeta (FID-24). */

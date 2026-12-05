@@ -187,12 +187,12 @@ function InactiveCard({ values, register, setValue, errors, merchantName }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle>Clientes inactivos</CardTitle>
-                <CardDescription>Cuándo un cliente cuenta como inactivo y qué recordatorio le llega a su Wallet.</CardDescription>
+                <CardTitle>Clientes que dejan de venir</CardTitle>
+                <CardDescription>Cuántos días sin venir cuentan y qué recordatorio le llega a su Wallet. Vuelve a estar activo con su próximo sello.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5">
                 <div className="grid gap-2">
-                    <Label htmlFor="inactiveDays">Inactivo después de</Label>
+                    <Label htmlFor="inactiveDays">Cuenta como "sin venir" después de</Label>
                     <div className="flex items-center gap-2">
                         <Input
                             id="inactiveDays"
