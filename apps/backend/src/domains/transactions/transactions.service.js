@@ -54,6 +54,8 @@ const toPayload = (row) => ({
     origin: row.origin,
     // 'self_stamp': el dueño se selló o canjeó su propia tarjeta (FID-25).
     flag: row.flag,
+    // FID-26: la migración trae foto del cartón.
+    hasPhoto: Boolean(row.has_photo),
     note: row.note,
     createdAt: row.created_at,
     cardId: row.card_id,

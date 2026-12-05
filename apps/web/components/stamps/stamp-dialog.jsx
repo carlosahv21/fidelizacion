@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { StampPanel } from './stamp-panel';
 
 /** "Dar sello" desde Clientes (FID-22): el mismo panel del Escáner, en un diálogo. */
-export function StampDialog({ cardId, merchant, open, onOpenChange, onChanged }) {
+export function StampDialog({ cardId, merchant, open, onOpenChange, onChanged, autoMigrate = false }) {
     const [state, setState] = useState({ loading: true, error: null, result: null });
     const [changed, setChanged] = useState(false);
 
@@ -49,6 +49,7 @@ export function StampDialog({ cardId, merchant, open, onOpenChange, onChanged })
                         <StampPanel
                             result={state.result}
                             origin="clientes"
+                            autoMigrate={autoMigrate}
                             onRefresh={(result) => {
                                 setChanged(true);
                                 setState((s) => ({ ...s, result }));

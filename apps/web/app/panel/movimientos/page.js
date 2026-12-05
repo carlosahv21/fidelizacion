@@ -23,7 +23,7 @@ const RANGES = [
     { value: 'custom', label: 'Rango de fechas' },
 ];
 
-const TYPES = ['stamp', 'redemption', 'expiration'];
+const TYPES = ['stamp', 'redemption', 'expiration', 'migration', 'adjustment'];
 
 /** Solo los filtros que van al servidor (sin página ni orden). */
 const filtersOf = (p) => ({

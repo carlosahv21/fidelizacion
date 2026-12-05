@@ -65,6 +65,7 @@ function selectRows(query) {
             't.quantity',
             't.origin',
             't.flag',
+            knex.raw('(t.photo_path IS NOT NULL) AS has_photo'),
             't.note',
             't.created_at',
             't.card_id',

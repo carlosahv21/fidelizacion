@@ -27,6 +27,10 @@ const RULES = [
         'Da 5 o más sellos en el día buscando al cliente, sin escanear su QR, y son más de la mitad de sus sellos.',
         'Se sella o canjea su propia tarjeta (según el celular de Equipo).',
     ]],
+    ['Tarjetas de cartón', [
+        'Una migración deja la tarjeta con el premio listo (cartón lleno).',
+        'Una persona pasa más de 10 tarjetas de cartón en un día.',
+    ]],
     ['Registros por QR', [
         'Varios registros con celulares casi seguidos.',
         '10 o más registros en una hora.',

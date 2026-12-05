@@ -85,8 +85,11 @@ export async function stampsGivenToday(cardId, trx = knex) {
         .where({ card_id: cardId })
         .where(function stampsOrUndos() {
             // Solo los "deshacer" de sellos (negativos); los de un canje (FID-23) no son sellos del día.
+            // (Ni los de una migración, FID-26: la migración no gasta el límite del día.)
             this.where('type', TRANSACTION_TYPES.STAMP).orWhere(function undo() {
-                this.where('type', TRANSACTION_TYPES.ADJUSTMENT).whereNotNull('reverses_transaction_id').where('quantity', '<', 0);
+                this.where('type', TRANSACTION_TYPES.ADJUSTMENT)
+                    .where('quantity', '<', 0)
+                    .whereIn('reverses_transaction_id', trx('card_transactions').select('id').where({ card_id: cardId, type: TRANSACTION_TYPES.STAMP }));
             });
         })
         .where('created_at', '>=', trx.raw("date_trunc('day', now() AT TIME ZONE ?) AT TIME ZONE ?", [APP_TIMEZONE, APP_TIMEZONE]))
@@ -104,7 +107,7 @@ const IDEMPOTENCY_CONFLICT = () =>
     new AppError('Esta operación ya se registró para otra tarjeta. Vuelve a escanear.', 409, 'IDEMPOTENCY_CONFLICT');
 
 /** Movimiento ya registrado con esa clave (null si no hay clave o no existe). */
-function findByIdempotencyKey(merchantId, key, trx) {
+export function findByIdempotencyKey(merchantId, key, trx) {
     if (!key) return null;
     return scoped('card_transactions', merchantId, trx).where({ idempotency_key: key }).first('id', 'card_id', 'type', 'quantity', 'created_at');
 }
@@ -148,7 +151,7 @@ function recentStamp(merchantId, cardId, trx) {
  * ¿Quien sella o canjea es el cliente de la tarjeta? Se compara el celular del
  * miembro del equipo con el del cliente. Empleado → 403; dueño → 'self_stamp'.
  */
-async function ownCardFlag(merchantId, cardId, actor, verb, trx) {
+export async function ownCardFlag(merchantId, cardId, actor, verb, trx) {
     if (!actor?.id) return null;
     const row = await scoped('cards as c', merchantId, trx)
         .join('customers as cu', function joinCustomer() {

@@ -9,9 +9,14 @@ import { getGoogleSaveUrl, syncCardToWallet } from '#services/googleWallet/googl
 import { notifyRewardReady, postPassMessage } from '#services/googleWallet/walletNotifications.js';
 import { lookupCard } from './scan.service.js';
 import { getTransactions, parseFilters, parsePaging } from '#domains/transactions/transactions.service.js';
+import migrationRoutes from './migration.routes.js';
+import { migrationStatus } from './migration.repository.js';
 
 const router = Router();
 const NOT_FOUND = 'Tarjeta no encontrada';
+
+// FID-26: pasar sellos de la tarjeta de cartón.
+router.use(migrationRoutes);
 const MAX_STAMPS_PER_REQUEST = 20;
 
 const ORIGINS = Object.values(TRANSACTION_ORIGINS).filter((o) => o !== TRANSACTION_ORIGINS.SYSTEM);
@@ -53,7 +58,9 @@ router.get('/lookup', asyncHandler(async (req, res) => {
     const result = await lookupCard(req.merchantId, req.query.code);
     // FID-25: el panel avisa antes si es la tarjeta de quien está sellando.
     const ownCard = Boolean(req.user.phone) && req.user.phone === result.customer.phone;
-    ApiResponse.success(res, 200, 'Tarjeta', { ...result, ownCard, viewerRole: req.user.role });
+    // FID-26: si ya se pasaron los sellos de su tarjeta de cartón.
+    const migration = await migrationStatus(req.merchantId, result.card.id);
+    ApiResponse.success(res, 200, 'Tarjeta', { ...result, ownCard, viewerRole: req.user.role, migration });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

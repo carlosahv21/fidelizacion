@@ -36,6 +36,7 @@ export async function cardCycles(merchantId, windowDays) {
                     min(created_at) FILTER (WHERE type = 'stamp') AS first_stamp,
                     max(created_at) FILTER (WHERE type = 'stamp') AS last_stamp,
                     coalesce(sum(quantity) FILTER (WHERE type = 'stamp'), 0)::int AS stamps,
+                    coalesce(sum(quantity) FILTER (WHERE type IN ('stamp', 'migration')), 0)::int AS stamps_total,
                     (array_agg(id) FILTER (WHERE type = 'redemption'))[1] AS redemption_id,
                     (array_agg(user_id) FILTER (WHERE type = 'redemption'))[1] AS redeemed_by,
                     max(created_at) FILTER (WHERE type = 'redemption') AS redeemed_at
@@ -45,7 +46,7 @@ export async function cardCycles(merchantId, windowDays) {
          SELECT cy.*,
                 (SELECT coalesce(sum(c2.quantity), 0)::int FROM c c2
                   WHERE c2.card_id = cy.card_id AND c2.cycle_no = cy.cycle_no
-                    AND c2.type = 'stamp' AND c2.user_id = cy.redeemed_by) AS stamps_by_redeemer,
+                    AND c2.type IN ('stamp', 'migration') AND c2.user_id = cy.redeemed_by) AS stamps_by_redeemer,
                 -- Alguien más del equipo selló en el comercio durante esa vuelta
                 EXISTS (
                     SELECT 1 FROM card_transactions o
@@ -78,10 +79,10 @@ export function validTransactions(merchantId, days) {
         .whereNotExists(function undone() {
             this.select(knex.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
         })
-        .whereIn('t.type', ['stamp', 'redemption'])
+        .whereIn('t.type', ['stamp', 'redemption', 'migration'])
         .where('t.created_at', '>=', knex.raw('now() - make_interval(days => ?)', [days]))
         .orderBy('t.created_at')
-        .select('t.id', 't.card_id', 't.type', 't.quantity', 't.user_id', 't.origin', 't.flag', 't.created_at');
+        .select('t.id', 't.card_id', 't.type', 't.quantity', 't.user_id', 't.origin', 't.flag', 't.created_at', 't.metadata', knex.raw('(t.photo_path IS NOT NULL) AS has_photo'));
 }
 
 /** Sellos que alguien deshizo: quién los había dado y cuándo. */
