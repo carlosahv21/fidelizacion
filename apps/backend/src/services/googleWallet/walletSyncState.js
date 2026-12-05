@@ -2,6 +2,8 @@
 // hay que reintentar. Siempre se envía el estado completo, así que reintentar
 // nunca duplica nada.
 import knex from '#config/knex.js';
+import { NOTIFICATION_KINDS } from '@rebono/shared';
+import { localDay, notify } from '#domains/notifications/notifications.service.js';
 
 /** Espera antes del siguiente intento, según cuántos van. */
 const BACKOFF_MINUTES = [1, 5, 15, 60, 180];
@@ -26,7 +28,7 @@ export async function recordSync(table, id, ok, err = null) {
         });
         return;
     }
-    const row = await knex(table).where({ id }).first('wallet_sync_attempts', 'wallet_pending_since');
+    const row = await knex(table).where({ id }).first('merchant_id', 'wallet_sync_status', 'wallet_sync_attempts', 'wallet_pending_since');
     if (!row) return;
     const attempts = row.wallet_sync_attempts + 1;
     const since = row.wallet_pending_since ? new Date(row.wallet_pending_since) : new Date();
@@ -40,6 +42,28 @@ export async function recordSync(table, id, ok, err = null) {
             wallet_pending_since: since,
             wallet_next_retry_at: givenUp ? null : knex.raw('now() + make_interval(mins => ?)', [retryDelayMinutes(attempts)]),
         });
+    // FID-48: avisa al dueño cuando algo pasa a "con error" (no en cada reintento).
+    if (givenUp && row.wallet_sync_status !== 'error') await notifyWalletError(table, row.merchant_id);
+}
+
+function notifyWalletError(table, merchantId) {
+    const isCard = table === 'cards';
+    return notify({
+        merchantId,
+        kind: NOTIFICATION_KINDS.WALLET_ERROR,
+        dedupeKey: `wallet-error:${table}:${localDay()}`,
+        title: (n) =>
+            isCard
+                ? n === 1
+                    ? '1 tarjeta no se pudo actualizar en Google Wallet'
+                    : `${n} tarjetas no se pudieron actualizar en Google Wallet`
+                : n === 1
+                  ? '1 programa no se pudo actualizar en Google Wallet'
+                  : `${n} programas no se pudieron actualizar en Google Wallet`,
+        body: `Se intentó durante ${GIVE_UP_HOURS} horas. Desde Inicio puedes reintentar.`,
+        link: '/panel',
+        mode: 'increment',
+    });
 }
 
 /** Pone a reintentar ya (botón "Reintentar"). */

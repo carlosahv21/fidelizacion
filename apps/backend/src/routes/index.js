@@ -16,6 +16,7 @@ import dashboardRoutes from '#domains/dashboard/dashboard.routes.js';
 import alertsRoutes from '#domains/alerts/alerts.routes.js';
 import walletSyncRoutes from '#domains/walletSync/walletSync.routes.js';
 import reactivationRoutes from '#domains/reactivation/reactivation.routes.js';
+import notificationsRoutes from '#domains/notifications/notifications.routes.js';
 
 const router = Router();
 
@@ -33,5 +34,6 @@ router.use('/dashboard', dashboardRoutes);
 router.use('/alerts', requireRole(ROLES.OWNER), alertsRoutes);
 router.use('/wallet-sync', requireRole(ROLES.OWNER), walletSyncRoutes);
 router.use('/reactivation', requireRole(ROLES.OWNER), reactivationRoutes);
+router.use('/notifications', notificationsRoutes);
 
 export default router;

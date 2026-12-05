@@ -16,6 +16,7 @@ import {
     validTransactions,
 } from './alerts.repository.js';
 import { RULES, evaluate } from './alerts.rules.js';
+import { markReadByKey } from '#domains/notifications/notifications.repository.js';
 
 const MAX_ALERTS = 100;
 
@@ -73,6 +74,8 @@ export async function reviewAlert(merchantId, { key, outcome, note, removeStamps
     }
 
     await insertReview(merchantId, { alert, outcome, note: cleanNote, stampsRemoved: quantity }, userId);
+    // FID-48: la notificación de esta alerta queda leída para quien la revisó.
+    await markReadByKey(merchantId, `alert:${key}`, userId).catch(() => {});
     return { key, outcome, removed };
 }
 

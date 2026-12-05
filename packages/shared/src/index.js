@@ -146,3 +146,24 @@ export const formatTime = (value) => _timeFormatter.format(new Date(value));
 
 /** Si la tarjeta recibió un sello hace menos de esto, el panel pide confirmar otro. */
 export const RECENT_STAMP_MINUTES = 2;
+
+// ── Notificaciones del panel (FID-48) ─────────────────────────────────
+
+export const NOTIFICATION_KINDS = Object.freeze({
+    ALERT: 'alert',
+    WALLET_ERROR: 'wallet_error',
+    NEW_CUSTOMERS: 'new_customers',
+    EXPIRING_REWARDS: 'expiring_rewards',
+    INACTIVE_WEEKLY: 'inactive_weekly',
+    USER_LOCKED: 'user_locked',
+    REBONO: 'rebono',
+});
+
+export const NOTIFICATION_AUDIENCES = Object.freeze({ OWNER: 'owner', ALL: 'all' });
+
+/** Cada cuánto el panel revisa si hay notificaciones nuevas. */
+export const NOTIFICATION_POLL_SECONDS = 60;
+/** Las notificaciones más viejas que esto se borran solas. */
+export const NOTIFICATION_RETENTION_DAYS = 90;
+/** "Premios por vencer": los que vencen dentro de estos días. */
+export const EXPIRING_REWARDS_NOTICE_DAYS = 7;
