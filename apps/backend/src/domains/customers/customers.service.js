@@ -1,9 +1,10 @@
 // Gestión de clientes desde el panel y papelera (FID-28).
 import knex from '#config/knex.js';
 import AppError from '#shared/utils/AppError.js';
-import { ANONYMIZED_CUSTOMER_NAME, CONSENT_VERSION, TRASH_RETENTION_DAYS } from '@rebono/shared';
+import { CONSENT_VERSION, TRASH_RETENTION_DAYS } from '@rebono/shared';
 import { findActiveProgram } from '#domains/programs/programs.repository.js';
-import { setCustomerWalletState, syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
+import { syncCardToWallet } from '#services/googleWallet/googleWallet.service.js';
+import { toWalletSync } from '#domains/cards/cards.repository.js';
 import {
     anonymizeCustomer,
     findCustomerByPhone,
@@ -40,6 +41,8 @@ export const toCustomerPayload = (row) => ({
               cycle: row.cycle,
               hasMigration: Boolean(row.has_migration),
               walletLinkCreated: Boolean(row.google_wallet_object_id),
+              // FID-20: al día / pendiente / con error (null si no está en Wallet).
+              walletSync: toWalletSync(row),
           }
         : null,
 });
@@ -98,23 +101,28 @@ export async function editCustomer(merchantId, id, data) {
 }
 
 /** Pone el pase de cada tarjeta del cliente en ACTIVE o INACTIVE. Nunca lanza. */
-async function setWalletState(merchantId, customerId, state, extra) {
+/**
+ * Lleva a Google el estado de los pases del cliente. El estado sale de la base
+ * (tarjeta bloqueada en la papelera = INACTIVE; nombre anonimizado al borrar), así
+ * que si falla, el reintento automático lo deja bien (FID-20).
+ */
+async function setWalletState(merchantId, customerId) {
     const cards = await listCustomerWalletCards(merchantId, customerId);
     if (cards.length === 0) return 'skipped';
-    const results = await Promise.all(cards.map((c) => setCustomerWalletState(c.google_wallet_object_id, state, extra)));
+    const results = await Promise.all(cards.map((c) => syncCardToWallet(merchantId, c.id)));
     return results.every((r) => r === 'ok') ? 'ok' : 'failed';
 }
 
 export async function trashCustomer(merchantId, id, userId) {
     if (!(await moveCustomerToTrash(merchantId, id, userId))) throw NOT_FOUND();
-    return { walletSync: await setWalletState(merchantId, id, 'INACTIVE') };
+    return { walletSync: await setWalletState(merchantId, id) };
 }
 
 export async function restoreFromTrash(merchantId, id) {
     if (!(await restoreCustomer(merchantId, id))) {
         throw new AppError('Este cliente ya no está en la papelera', 404, 'NOT_FOUND');
     }
-    const walletSync = await setWalletState(merchantId, id, 'ACTIVE');
+    const walletSync = await setWalletState(merchantId, id);
     return { customer: toCustomerPayload(await findCustomerWithCard(merchantId, id)), walletSync };
 }
 
@@ -125,7 +133,7 @@ export async function restoreFromTrash(merchantId, id) {
  */
 export async function anonymizeAndClearWallet(merchantId, id) {
     if (!(await anonymizeCustomer(merchantId, id))) return { purged: false };
-    const walletSync = await setWalletState(merchantId, id, 'INACTIVE', { accountName: ANONYMIZED_CUSTOMER_NAME });
+    const walletSync = await setWalletState(merchantId, id);
     return { purged: true, walletSync };
 }
 

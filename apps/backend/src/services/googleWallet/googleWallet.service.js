@@ -17,7 +17,8 @@ import {
 import { publicBannerUrl } from '#services/banner/bannerService.js';
 import { findMerchantProfile } from '#domains/merchants/merchants.repository.js';
 import { isPubliclyReachable, publicUrl } from '#services/storage/fileStorage.js';
-import { cardShortCode, describeProgramRules, formatShortDate } from '@rebono/shared';
+import { CARD_STATUS, cardShortCode, describeProgramRules, formatShortDate } from '@rebono/shared';
+import { recordSync } from './walletSyncState.js';
 
 const classIdFor = (issuerId, programId) => `${issuerId}.${programId}`;
 const objectIdFor = (issuerId, cardId) => `${issuerId}.${cardId}`;
@@ -169,6 +170,8 @@ export async function getGoogleSaveUrl(merchantId, cardId) {
     try {
         const classId = await ensureLoyaltyClass(merchantId, card, config);
         const objectId = await ensureLoyaltyObject(merchantId, card, classId, config);
+        // FID-20: el pase recién creado (o reutilizado) queda al día.
+        await syncCardToWallet(merchantId, card.id);
         return buildSaveUrl(objectId);
     } catch (err) {
         throw toAppError(err, 'Emitir la tarjeta');
@@ -181,20 +184,27 @@ export async function getGoogleSaveUrl(merchantId, cardId) {
  * @returns {Promise<'ok'|'failed'|'skipped'>}
  */
 export async function syncCardToWallet(merchantId, cardId) {
+    let card;
     try {
-        const card = await findCardForWallet(merchantId, cardId);
+        card = await findCardForWallet(merchantId, cardId);
         if (!card?.google_wallet_object_id) return 'skipped';
 
+        // FID-20: siempre el estado completo, incluido si el pase está activo
+        // (papelera = INACTIVE) y el nombre (anonimizado si se borró el cliente).
         await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
+            state: card.status === CARD_STATUS.ACTIVE ? 'ACTIVE' : 'INACTIVE',
             accountName: card.customer_name,
-            loyaltyPoints: stampsBalance(card.current_stamps, card.stamps_required),
-            ...heroImage(card.program_id, card.current_stamps, card.design_version),
+            loyaltyPoints: stampsBalance(Math.min(card.current_stamps, card.stamps_required), card.stamps_required),
+            ...heroImage(card.program_id, Math.min(card.current_stamps, card.stamps_required), card.design_version),
             textModulesData: objectTextModules(card.reward_description, card.reward_expires_at),
         });
+        await recordSync('cards', cardId, true);
         return 'ok';
     } catch (err) {
         const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
         console.error(`[GoogleWallet] Actualizar la tarjeta falló (${detail})`);
+        // Queda pendiente: el proceso de reintentos la vuelve a enviar (FID-20).
+        if (card?.google_wallet_object_id) await recordSync('cards', cardId, false, detail).catch(() => {});
         return 'failed';
     }
 }
@@ -217,80 +227,75 @@ export async function setCustomerWalletState(googleObjectId, state, extra = {}) 
     }
 }
 
+/** La plantilla (LoyaltyClass) igual que el programa y el comercio en la base. */
+async function pushProgramClass(merchant, program, defaultLogoUrl) {
+    await walletRequest('PATCH', `/loyaltyClass/${encodeURIComponent(program.google_wallet_class_id)}`, {
+        issuerName: merchant.name,
+        programName: program.name,
+        hexBackgroundColor: program.background_color,
+        programLogo: programLogo(resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl), merchant.name),
+        ...heroImage(program.id, 0, program.design_version),
+        textModulesData: classTextModules(program),
+        reviewStatus: 'UNDER_REVIEW',
+    });
+}
+
+/**
+ * Actualiza solo la plantilla de un programa y deja registro (FID-20). Nunca lanza.
+ * @returns {Promise<'ok'|'failed'|'skipped'>}
+ */
+export async function syncProgramClass(merchantId, programId) {
+    let program;
+    try {
+        program = await findProgram(merchantId, programId);
+        if (!program?.google_wallet_class_id) return 'skipped';
+        const merchant = await findMerchantProfile(merchantId);
+        await pushProgramClass(merchant, program, getGoogleWalletConfig().defaultLogoUrl);
+        await recordSync('loyalty_programs', programId, true);
+        return 'ok';
+    } catch (err) {
+        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
+        console.error(`[GoogleWallet] Actualizar la plantilla falló (${detail})`);
+        if (program?.google_wallet_class_id) await recordSync('loyalty_programs', programId, false, detail).catch(() => {});
+        return 'failed';
+    }
+}
+
 /**
  * Lleva el nombre (y el logo, si ya es público) del comercio a las plantillas
- * que ya existen en Google Wallet (FID-12). Nunca lanza: el perfil ya se guardó.
+ * que ya existen en Google Wallet (FID-12). Nunca lanza: el perfil ya se guardó;
+ * lo que falle queda pendiente para reintentar (FID-20).
  * @returns {Promise<'ok'|'failed'|'skipped'>}
  */
 export async function syncMerchantClasses(merchantId) {
     try {
         const programs = await listProgramsWithGoogleClass(merchantId);
         if (programs.length === 0) return 'skipped';
-
-        const merchant = await findMerchantProfile(merchantId);
-        const { defaultLogoUrl } = getGoogleWalletConfig();
-
-        for (const program of programs) {
-            await walletRequest('PATCH', `/loyaltyClass/${encodeURIComponent(program.google_wallet_class_id)}`, {
-                issuerName: merchant.name,
-                programLogo: programLogo(
-                    resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl),
-                    merchant.name
-                ),
-                reviewStatus: 'UNDER_REVIEW',
-            });
-        }
-        return 'ok';
+        const results = [];
+        for (const program of programs) results.push(await syncProgramClass(merchantId, program.id));
+        return results.every((r) => r !== 'failed') ? 'ok' : 'failed';
     } catch (err) {
-        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
-        console.error(`[GoogleWallet] Actualizar plantillas del comercio falló (${detail})`);
+        console.error(`[GoogleWallet] Actualizar plantillas del comercio falló (${err.message})`);
         return 'failed';
     }
 }
 
 /**
  * Tras editar el programa (FID-14): actualiza la plantilla en Google y todas las
- * tarjetas ya emitidas (nombre, color, banner, "x de N", premio y condiciones). Nunca lanza.
+ * tarjetas ya emitidas. Nunca lanza; lo que falle queda pendiente (FID-20).
  * @returns {Promise<'ok'|'failed'|'skipped'>}
  */
 export async function syncProgramToWallet(merchantId, programId) {
     try {
-        const program = await findProgram(merchantId, programId);
-        if (!program?.google_wallet_class_id) return 'skipped';
-
-        const merchant = await findMerchantProfile(merchantId);
-        const { defaultLogoUrl } = getGoogleWalletConfig();
-
-        await walletRequest('PATCH', `/loyaltyClass/${encodeURIComponent(program.google_wallet_class_id)}`, {
-            issuerName: merchant.name,
-            programName: program.name,
-            hexBackgroundColor: program.background_color,
-            programLogo: programLogo(resolveLogoUrl(program.logo_url, merchant.logo_path, defaultLogoUrl), merchant.name),
-            ...heroImage(program.id, 0, program.design_version),
-            textModulesData: classTextModules(program),
-            reviewStatus: 'UNDER_REVIEW',
-        });
-
-        const cards = await listProgramWalletCards(merchantId, programId);
-        let failures = 0;
-        for (const card of cards) {
-            const current = Math.min(card.current_stamps, program.stamps_required);
-            try {
-                await walletRequest('PATCH', `/loyaltyObject/${encodeURIComponent(card.google_wallet_object_id)}`, {
-                    loyaltyPoints: stampsBalance(current, program.stamps_required),
-                    ...heroImage(program.id, current, program.design_version),
-                    textModulesData: objectTextModules(program.reward_description, card.reward_expires_at),
-                });
-            } catch (err) {
-                failures += 1;
-                const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
-                console.error(`[GoogleWallet] Actualizar una tarjeta del programa falló (${detail})`);
-            }
+        const classResult = await syncProgramClass(merchantId, programId);
+        if (classResult === 'skipped') return 'skipped';
+        let failures = classResult === 'failed' ? 1 : 0;
+        for (const card of await listProgramWalletCards(merchantId, programId)) {
+            if ((await syncCardToWallet(merchantId, card.id)) === 'failed') failures += 1;
         }
         return failures === 0 ? 'ok' : 'failed';
     } catch (err) {
-        const detail = err instanceof GoogleWalletApiError ? `HTTP ${err.status}: ${err.message}` : err.message;
-        console.error(`[GoogleWallet] Actualizar el programa falló (${detail})`);
+        console.error(`[GoogleWallet] Actualizar el programa falló (${err.message})`);
         return 'failed';
     }
 }
