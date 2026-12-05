@@ -46,6 +46,8 @@ export {
     MERCHANT_CATEGORY_VALUES,
     BRAND_COLOR_PRESETS,
     DEFAULT_BRAND_COLOR,
+    DEFAULT_OPENING_TIME,
+    DEFAULT_CLOSING_TIME,
     merchantProfileSchema,
 } from './merchant.js';
 export {

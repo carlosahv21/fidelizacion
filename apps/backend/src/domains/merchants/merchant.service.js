@@ -23,6 +23,8 @@ export function toProfilePayload(row) {
         instagram: row.instagram,
         brandColor: row.brand_color,
         logoUrl: publicUrl(row.logo_path),
+        openingTime: row.opening_time ? row.opening_time.slice(0, 5) : null,
+        closingTime: row.closing_time ? row.closing_time.slice(0, 5) : null,
     };
 }
 

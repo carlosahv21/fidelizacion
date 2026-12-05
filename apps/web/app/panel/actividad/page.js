@@ -7,11 +7,30 @@ import { ReviewAlerts } from '@/components/dashboard/review-alerts';
 
 // Reglas que se revisan cada vez que se abre esta página (no hay proceso programado).
 const RULES = [
-    ['Tarjeta completada muy rápido', 'un cliente junta todos los sellos de su tarjeta en menos de 3 días.'],
-    ['Muchos sellos deshechos', 'a un empleado le deshacen más de 3 sellos en un mismo día.'],
-    ['Muchos sellos en una hora', 'un empleado da en una hora más sellos que dos tarjetas completas.'],
-    ['Premio entregado por quien dio los sellos', 'un empleado entrega un premio después de dar el 80 % o más de esos sellos, mientras otra persona del equipo también sellaba.'],
-    ['Movimiento en la propia tarjeta', 'el dueño se sella o canjea su propia tarjeta (según el celular registrado en Equipo).'],
+    ['Una tarjeta', [
+        'Recibe 3 o más sellos en menos de una hora.',
+        'Recibe sellos en 2 o más momentos del mismo día (separados 30 minutos o más).',
+        'Se completa en menos de 3 días.',
+        'Se completa y se canjea el mismo día.',
+        'Recibe el máximo de sellos del día 2 o más días seguidos (programas por compra).',
+        'Canjea 2 premios en menos de 7 días.',
+        'Un cliente nuevo recibe 3 o más sellos el día que se registró.',
+    ]],
+    ['Una persona del equipo (dueño incluido)', [
+        'Da en una hora tantos sellos como pide una tarjeta completa.',
+        'Da el doble de sellos de lo normal en un día (al menos 10).',
+        'Sella fuera del horario de Configuración (sin horario: de 6 a. m. a 10 p. m.).',
+        'Le da sellos al mismo cliente 4 o más veces en una semana.',
+        'Le deshacen más de 3 sellos en un día.',
+        'Entrega un premio después de dar el 80 % o más de esos sellos.',
+        'Registra 5 o más clientes en una hora.',
+        'Da 5 o más sellos en el día buscando al cliente, sin escanear su QR, y son más de la mitad de sus sellos.',
+        'Se sella o canjea su propia tarjeta (según el celular de Equipo).',
+    ]],
+    ['Registros por QR', [
+        'Varios registros con celulares casi seguidos.',
+        '10 o más registros en una hora.',
+    ]],
 ];
 
 // Actividad para revisar (FID-25): alertas de posible mal uso. Solo el dueño.
@@ -36,13 +55,18 @@ export default function ActivityPage() {
                 <section className="rounded-2xl border bg-card px-5 py-4">
                     <h2 className="font-display text-[15px] font-bold">Qué se revisa</h2>
                     <p className="mt-1 text-xs text-muted-foreground">Se calcula cada vez que abres esta página, con los movimientos que no se deshicieron.</p>
-                    <ul className="mt-3 grid gap-2.5 text-sm">
-                        {RULES.map(([title, text]) => (
-                            <li key={title}>
-                                <span className="font-semibold">{title}:</span> <span className="text-muted-foreground">{text}</span>
-                            </li>
+                    <div className="mt-3 grid gap-3 text-sm">
+                        {RULES.map(([title, items]) => (
+                            <div key={title}>
+                                <div className="font-semibold">{title}</div>
+                                <ul className="mt-1 grid list-disc gap-1 pl-4 text-muted-foreground">
+                                    {items.map((text) => (
+                                        <li key={text}>{text}</li>
+                                    ))}
+                                </ul>
+                            </div>
                         ))}
-                    </ul>
+                    </div>
                 </section>
             </div>
         </div>

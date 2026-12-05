@@ -2,7 +2,30 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Check, Clock, Gauge, Loader2, Minus, Plus, RotateCcw, ShieldAlert, ShieldCheck, UserRound, Zap } from 'lucide-react';
+import {
+    AlertTriangle,
+    CalendarClock,
+    Check,
+    Clock,
+    Gauge,
+    Gift,
+    Hash,
+    Loader2,
+    Minus,
+    MoonStar,
+    Plus,
+    QrCode,
+    Repeat,
+    RotateCcw,
+    ShieldAlert,
+    ShieldCheck,
+    Sparkles,
+    TrendingUp,
+    UserPlus,
+    UserRound,
+    Users,
+    Zap,
+} from 'lucide-react';
 import { stampsLabel } from '@rebono/shared';
 import { alertsApi, cardsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -12,19 +35,34 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
-const ICONS = {
-    fast_completion: Zap,
-    same_person_redeem: UserRound,
-    many_undos: RotateCcw,
-    stamp_burst: Gauge,
-    self_stamp: ShieldAlert,
+// Tipo de alerta → ícono y nombre corto para el filtro.
+const KINDS = {
+    card_hour_burst: { icon: Zap, label: 'Varios sellos en menos de una hora' },
+    card_many_moments: { icon: Repeat, label: 'Sellos en varios momentos del día' },
+    fast_completion: { icon: Sparkles, label: 'Tarjeta completada muy rápido' },
+    same_day_redeem: { icon: Gift, label: 'Completó y canjeó el mismo día' },
+    daily_max_streak: { icon: CalendarClock, label: 'Máximo diario varios días seguidos' },
+    frequent_redeems: { icon: Gift, label: 'Dos premios en menos de una semana' },
+    new_customer_stamps: { icon: UserPlus, label: 'Cliente nuevo con varios sellos' },
+    stamp_burst: { icon: Gauge, label: 'Muchos sellos en una hora' },
+    above_average: { icon: TrendingUp, label: 'Más sellos que de costumbre' },
+    off_hours: { icon: MoonStar, label: 'Fuera del horario' },
+    same_customer_often: { icon: Repeat, label: 'El mismo cliente muchas veces' },
+    many_undos: { icon: RotateCcw, label: 'Muchos sellos deshechos' },
+    same_person_redeem: { icon: UserRound, label: 'Premio entregado por quien dio los sellos' },
+    many_signups: { icon: Users, label: 'Muchos clientes registrados en una hora' },
+    no_qr_stamps: { icon: QrCode, label: 'Sellos sin escanear el QR' },
+    consecutive_phones: { icon: Hash, label: 'Celulares casi seguidos' },
+    qr_signup_burst: { icon: QrCode, label: 'Muchos registros por QR' },
+    self_stamp: { icon: ShieldAlert, label: 'Movimiento en la propia tarjeta' },
 };
 
 const dateFormat = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short' });
 const dateTimeFormat = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-/** Enlace a Movimientos con los filtros de la alerta. */
+/** Enlace a Movimientos con los filtros de la alerta (o a otra página, p. ej. Clientes). */
 function movementsHref(link) {
+    if (link.href) return link.href;
     const q = new URLSearchParams({ range: 'custom', from: link.from, to: link.to });
     if (link.type) q.set('type', link.type);
     if (link.userId) q.set('userId', link.userId);
@@ -190,8 +228,12 @@ function ReviewDialog({ alert, onOpenChange, onDone }) {
     );
 }
 
-function PendingList({ items, onReview }) {
-    if (items.length === 0) {
+function PendingList({ items: all, onReview }) {
+    const [kind, setKind] = useState('');
+    const kinds = [...new Set(all.map((a) => a.kind))];
+    const active = kinds.includes(kind) ? kind : ''; // si ya no quedan de ese tipo, se ven todas
+    const items = active ? all.filter((a) => a.kind === active) : all;
+    if (all.length === 0) {
         return (
             <div className="flex items-center gap-2.5 py-2 text-sm text-muted-foreground">
                 <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
@@ -200,9 +242,25 @@ function PendingList({ items, onReview }) {
         );
     }
     return (
+        <div className="grid gap-2">
+            {kinds.length > 1 && (
+                <select
+                    aria-label="Tipo de alerta"
+                    value={active}
+                    onChange={(e) => setKind(e.target.value)}
+                    className="h-9 justify-self-start rounded-lg border bg-card px-3 text-sm"
+                >
+                    <option value="">Todos los tipos ({all.length})</option>
+                    {kinds.map((k) => (
+                        <option key={k} value={k}>
+                            {KINDS[k]?.label ?? k} ({all.filter((a) => a.kind === k).length})
+                        </option>
+                    ))}
+                </select>
+            )}
         <ul className="grid gap-2">
             {items.map((a) => {
-                const Icon = ICONS[a.kind] ?? ShieldAlert;
+                const Icon = KINDS[a.kind]?.icon ?? ShieldAlert;
                 return (
                     <li key={a.key} className="flex flex-wrap items-start gap-3 rounded-xl border bg-card px-3.5 py-3 sm:flex-nowrap">
                         <Icon className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
@@ -215,7 +273,7 @@ function PendingList({ items, onReview }) {
                         </div>
                         <div className="flex shrink-0 gap-2">
                             <Button asChild size="sm" variant="outline">
-                                <Link href={movementsHref(a.link)}>Ver movimientos</Link>
+                                <Link href={movementsHref(a.link)}>{a.link.href ? 'Ver clientes' : 'Ver movimientos'}</Link>
                             </Button>
                             <Button type="button" size="sm" onClick={() => onReview(a)}>
                                 Revisar
@@ -225,6 +283,7 @@ function PendingList({ items, onReview }) {
                 );
             })}
         </ul>
+        </div>
     );
 }
 

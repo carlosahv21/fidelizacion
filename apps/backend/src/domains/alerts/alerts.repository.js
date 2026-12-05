@@ -68,64 +68,70 @@ export async function cardCycles(merchantId, windowDays) {
     return rows;
 }
 
-/** Por persona y día: sus sellos que alguien deshizo (solo empleados). */
-export async function undoneStampsByUserDay(merchantId, windowDays, minimum) {
-    const { rows } = await knex.raw(
-        `SELECT o.user_id, u.name AS user_name,
-                ((o.created_at AT TIME ZONE :tz)::date)::text AS day,
-                count(*)::int AS undone, max(r.created_at) AS last_at
-           FROM card_transactions r
-           JOIN card_transactions o ON o.id = r.reverses_transaction_id AND o.merchant_id = r.merchant_id
-           JOIN users u ON u.id = o.user_id AND u.merchant_id = o.merchant_id
-          WHERE r.merchant_id = :m AND o.type = 'stamp'
-            AND o.created_at >= now() - make_interval(days => :w)
-            AND u.role <> 'owner'
-          GROUP BY o.user_id, u.name, 3
-         HAVING count(*) > :min`,
-        { m: merchantId, w: windowDays, tz: APP_TIMEZONE, min: minimum }
-    );
-    return rows;
-}
-
-/** Por persona y hora (hora local): sellos vigentes dados, cuando pasan de `limit`. Solo empleados. */
-export async function stampBurstsByUserHour(merchantId, windowDays, limit) {
-    const { rows } = await knex.raw(
-        `SELECT t.user_id, u.name AS user_name,
-                date_trunc('hour', t.created_at AT TIME ZONE :tz) AS hour_local,
-                sum(t.quantity)::int AS stamps, max(t.created_at) AS last_at
-           FROM card_transactions t
-           JOIN users u ON u.id = t.user_id AND u.merchant_id = t.merchant_id
-          WHERE t.merchant_id = :m AND t.type = 'stamp'
-            AND t.reverses_transaction_id IS NULL
-            AND NOT EXISTS (SELECT 1 FROM card_transactions r WHERE r.reverses_transaction_id = t.id)
-            AND t.created_at >= now() - make_interval(days => :w)
-            AND u.role <> 'owner'
-          GROUP BY t.user_id, u.name, 3
-         HAVING sum(t.quantity) > :limit`,
-        { m: merchantId, w: windowDays, tz: APP_TIMEZONE, limit }
-    );
-    return rows;
-}
-
-/** Sellos y canjes que el dueño hizo sobre su propia tarjeta. */
-export function selfStamps(merchantId, windowDays) {
+/**
+ * Movimientos vigentes (sin los "deshacer" ni lo deshecho) de los últimos
+ * `days` días, del más antiguo al más reciente.
+ */
+export function validTransactions(merchantId, days) {
     return scoped('card_transactions as t', merchantId)
-        .join('cards as c', function joinCard() {
-            this.on('c.id', 't.card_id').andOn('c.merchant_id', 't.merchant_id');
-        })
-        .join('customers as cu', function joinCustomer() {
-            this.on('cu.id', 'c.customer_id').andOn('cu.merchant_id', 'c.merchant_id');
-        })
-        .leftJoin('users as u', function joinUser() {
-            this.on('u.id', 't.user_id').andOn('u.merchant_id', 't.merchant_id');
-        })
-        .where('t.flag', 'self_stamp')
         .whereNull('t.reverses_transaction_id')
         .whereNotExists(function undone() {
             this.select(knex.raw('1')).from('card_transactions as r').whereRaw('r.reverses_transaction_id = t.id');
         })
-        .where('t.created_at', '>=', knex.raw('now() - make_interval(days => ?)', [windowDays]))
-        .select('t.id', 't.card_id', 't.type', 't.quantity', 't.created_at', 't.user_id', 'u.name as user_name', 'cu.name as customer_name');
+        .whereIn('t.type', ['stamp', 'redemption'])
+        .where('t.created_at', '>=', knex.raw('now() - make_interval(days => ?)', [days]))
+        .orderBy('t.created_at')
+        .select('t.id', 't.card_id', 't.type', 't.quantity', 't.user_id', 't.origin', 't.flag', 't.created_at');
+}
+
+/** Sellos que alguien deshizo: quién los había dado y cuándo. */
+export function undoneStamps(merchantId, days) {
+    return scoped('card_transactions as r', merchantId)
+        .join('card_transactions as o', function joinOriginal() {
+            this.on('o.id', 'r.reverses_transaction_id').andOn('o.merchant_id', 'r.merchant_id');
+        })
+        .where('o.type', 'stamp')
+        .whereNotNull('o.user_id')
+        .where('o.created_at', '>=', knex.raw('now() - make_interval(days => ?)', [days]))
+        .select('o.user_id', 'o.created_at', 'r.created_at as undone_at');
+}
+
+/** Tarjetas con su cliente y las reglas del programa. */
+export function cardsWithCustomers(merchantId) {
+    return scoped('cards as c', merchantId)
+        .join('customers as cu', function joinCustomer() {
+            this.on('cu.id', 'c.customer_id').andOn('cu.merchant_id', 'c.merchant_id');
+        })
+        .join('loyalty_programs as p', function joinProgram() {
+            this.on('p.id', 'c.program_id').andOn('p.merchant_id', 'c.merchant_id');
+        })
+        .select(
+            'c.id',
+            'c.customer_id',
+            'cu.name as customer_name',
+            'cu.anonymized_at as customer_anonymized_at',
+            'cu.created_at as customer_created_at',
+            'p.stamp_mode',
+            'p.max_stamps_per_day',
+            'p.stamps_required'
+        );
+}
+
+/** Clientes registrados en los últimos `days` días (por QR o desde el panel). */
+export function recentCustomers(merchantId, days) {
+    return scoped('customers as cu', merchantId)
+        .whereNull('cu.anonymized_at')
+        .where('cu.created_at', '>=', knex.raw('now() - make_interval(days => ?)', [days]))
+        .orderBy('cu.created_at')
+        .select('cu.id', 'cu.name', 'cu.phone', 'cu.source', 'cu.consent_registered_by', 'cu.created_at');
+}
+
+export function teamMembers(merchantId) {
+    return scoped('users', merchantId).select('id', 'name', 'role');
+}
+
+export function merchantHours(merchantId) {
+    return knex('merchants').where({ id: merchantId }).first('opening_time', 'closing_time');
 }
 
 /** Cuántos sellos pide el programa activo (para la regla de la hora). */
